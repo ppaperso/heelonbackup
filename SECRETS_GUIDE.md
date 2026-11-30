@@ -18,12 +18,26 @@ override still wins.
 HeelonBackup provides multiple ways to configure your SMB connection securely.
 **Never commit credentials to git.**
 
-**Password resolution order:** in an interactive terminal, the SMB password is
-asked with a **masked prompt** when the NAS connection starts (never read from
-the environment, never stored in the shell history). The
-`HEELONBACKUP_SMB_PASSWORD` environment variable is used **only for
-non-interactive runs** (scripts, cron, `sudo` without a tty) and only when set
-and not empty.
+**Password resolution order:** the console uses its session password first.
+In an interactive terminal, an enabled keyring is checked before a masked
+prompt. In non-interactive runs, `HEELONBACKUP_SMB_PASSWORD`, then
+`smb.password`, take precedence over the enabled keyring.
+
+## SMB session keyring
+
+Install `secret-tool`, unlock the session keyring, and store the password with
+its masked prompt:
+
+```bash
+secret-tool store --label="HeelonBackup SMB" application heelonbackup purpose smb
+```
+
+Set `"keyring": true` in the `smb` section of the desired configuration. The
+entry is generic, not tied to a server or username: enable it only for the
+intended account and NAS. If no entry exists, the normal prompt or
+non-interactive fallback is used. A lookup error or timeout is reported.
+The keyring may not be available in cron or a locked desktop session.
+Never print the result of `secret-tool lookup`.
 
 ---
 

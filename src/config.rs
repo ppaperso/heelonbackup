@@ -117,6 +117,9 @@ pub struct SmbConfig {
     /// Password (optional: prefer the HEELONBACKUP_SMB_PASSWORD variable or the interactive prompt)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// Opt in to the generic HeelonBackup SMB password in the session keyring.
+    #[serde(default)]
+    pub keyring: bool,
     /// Workgroup/domain (optional)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workgroup: Option<String>,
@@ -134,6 +137,7 @@ impl fmt::Debug for SmbConfig {
             .field("url", &self.url)
             .field("username", &self.username)
             .field("password", &self.password.as_ref().map(|_| "***"))
+            .field("keyring", &self.keyring)
             .field("workgroup", &self.workgroup)
             .field("timeout", &self.timeout)
             .field("encrypt", &self.encrypt)
@@ -351,6 +355,7 @@ impl Default for Config {
                 url: "smb://beestation.local/backup".to_string(),
                 username: std::env::var("USER").unwrap_or_else(|_| "admin".to_string()),
                 password: None,
+                keyring: false,
                 workgroup: None,
                 timeout: default_timeout(),
                 encrypt: true,
@@ -569,9 +574,9 @@ impl Config {
         })
     }
 
-    /// Password resolution order:
+    /// Resolve a password without consulting the optional session keyring.
     ///
-    /// 0. the console session password, when the interactive console has asked for it
+    /// 0. the console session password, when the interactive console has obtained it
     ///    (its full-screen display cannot host a terminal prompt);
     /// 1. interactive terminal (stdin is a tty): masked prompt when the NAS
     ///    connection starts — the password is a secret typed by the user, never
@@ -600,21 +605,30 @@ impl Config {
                 eprintln!("the password must not be empty");
             }
         }
-        if let Some(password) = non_empty(std::env::var(PASSWORD_ENV).ok()) {
-            return Ok(password);
-        }
-        if let Some(password) = non_empty(self.smb.password.clone()) {
+        if let Some(password) = self.non_interactive_password() {
             return Ok(password);
         }
         Err(ConfigError::Invalid(format!(
             "no SMB password available: run interactively for a masked prompt, or set {PASSWORD_ENV} (non-interactive runs only)"
         )))
     }
+
+    pub(crate) fn non_interactive_password(&self) -> Option<String> {
+        non_empty(std::env::var(PASSWORD_ENV).ok()).or_else(|| non_empty(self.smb.password.clone()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smb_keyring_is_opt_in_for_existing_configs() {
+        let old = r#"{"url":"smb://nas/share","username":"user"}"#;
+        let enabled = r#"{"url":"smb://nas/share","username":"user","keyring":true}"#;
+        assert!(!serde_json::from_str::<SmbConfig>(old).unwrap().keyring);
+        assert!(serde_json::from_str::<SmbConfig>(enabled).unwrap().keyring);
+    }
 
     #[test]
     fn parse_smb_url() {

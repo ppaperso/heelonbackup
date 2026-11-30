@@ -9,7 +9,7 @@ use super::strings::{Lang, Strings};
 use crate::config::Config;
 use crate::storage::BackupManifest;
 use crate::ui::Stream;
-use chrono::Local;
+use jiff::ZonedDateTime;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -237,7 +237,7 @@ impl App {
     /// Append one line to the terminal pane (keeps the scroll position when scrolled up)
     pub(crate) fn push_line(&mut self, stream: Stream, text: String) {
         self.lines.push_back(LogLine {
-            time: Local::now().format("%H:%M:%S").to_string(),
+            time: ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             stream,
             text,
         });

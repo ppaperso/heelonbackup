@@ -55,10 +55,14 @@ const TICK: Duration = Duration::from_millis(200);
 /// NAS reachability refresh period
 const PROBE_EVERY: Duration = Duration::from_secs(15);
 
-/// Ask the SMB password once per console session (masked dialog, memory only).
+/// Resolve the SMB password once per console session (keyring or masked dialog).
 /// `Ok(false)`: cancelled by the user.
 pub(crate) async fn ensure_password(s: &Strings, config: &Config) -> Result<bool> {
     if cfg::has_session_password() {
+        return Ok(true);
+    }
+    if let Some(password) = service::keyring::smb_password(config).await? {
+        cfg::set_session_password(Some(password));
         return Ok(true);
     }
     let target = SmbTarget::parse(&config.smb.url)?;

@@ -2,6 +2,7 @@
   "smb": {
     "url": "smb://192.168.1.100/backup/laptop",
     "username": "your_username",
+    "keyring": false,
     "workgroup": "WORKGROUP",
     "timeout": 30,
     "encrypt": true

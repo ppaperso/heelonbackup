@@ -621,6 +621,24 @@ mod tests {
     }
 
     #[test]
+    fn decrypts_age_0_11_passphrase_archive() {
+        let ciphertext = hex::decode(concat!(
+            "6167652d656e6372797074696f6e2e6f72672f76310a2d3e20736372797074206644766f6e",
+            "66454e4b795858476c2f5430444d2f58772031350a7875496544464a366d38797057727676",
+            "6e6b68562b656e434b797767516a36373844442f656d647a2f72550a2d2d2d202f6d463363",
+            "5a563151754b4c2b547044486a2f7247614236674556354d557776335876514e4368346a4a",
+            "6b0afbf01470b6defc4429fe333c42b1e4e57265e7c8bb329a7cd02b588bdd989871530a2f",
+            "74a73ba7c3ccecc8baa598ebca8f8673dc40c7106e8fa1b306ed7990bb1805d3fbb056f",
+            "6a0070b"
+        ))
+        .unwrap();
+        assert_eq!(
+            decrypt(&ciphertext, "test-only-passphrase").unwrap(),
+            b"HeelonBackup legacy age compatibility test"
+        );
+    }
+
+    #[test]
     fn authenticated_roundtrip_permissions_and_locking() {
         let (dir, config) = fixture();
         let mut state = 42u32;

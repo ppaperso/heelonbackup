@@ -11,7 +11,7 @@ d'hygiène ci-dessous.
 ## Projet
 
 Outil de sauvegarde fiable, Linux → Synology NAS (BeeStation) via SMB. Rust
-**édition 2024**, **MSRV 1.99** (`rust-version` dans `Cargo.toml`), licence
+**édition 2024**, **MSRV 1.100.1** (`rust-version` dans `Cargo.toml`), licence
 Apache-2.0. Deux interfaces : une CLI complète (`heelonbackup <sous-commande>`)
 et une **console interactive** (`heelonbackup` sans argument).
 
@@ -193,6 +193,12 @@ Toute modification de `scanner.rs`, `hasher.rs`, `transfer.rs`,
 `backup_manifest.rs`, `smb_client.rs` ou d'un module `service/` est validée par
 au moins un dry-run ; toute modification du hasher par `just test-hasher`.
 
+Après chaque modification de code, faire aussi valider par l'utilisateur la
+chaîne réelle en dev : `just nas-test-preview`, `just nas-test-backup`, puis
+`just nas-test-restore <backup>`. Cette dernière vérifie les empreintes, restaure
+et compare les fichiers. Le dry-run seul ne suffit pas. Si le test réel n'a pas
+pu être effectué, le signaler explicitement comme validation en attente.
+
 ## Maintenance des dépendances — le projet doit rester à jour
 
 Une fois par session de travail (et systématiquement avant une PR) :
@@ -208,9 +214,9 @@ Une fois par session de travail (et systématiquement avant une PR) :
    jamais laisser une migration à moitié faite : la terminer dans le même commit
    `chore(deps):` ou la signaler comme tâche séparée avec les breaking changes
    identifiés.
-4. `Cargo.lock` reste commité. Le **MSRV 1.99** doit tenir : une crate exigeant
-   `rust-version` > 1.99 est refusée ou soumise à décision explicite de
-   l'utilisateur (la CI compile en `stable` et ne le vérifie pas).
+4. `Cargo.lock` reste commité. Le **MSRV 1.100.1** doit tenir : une crate
+   exigeant `rust-version` > 1.100.1 est refusée ou soumise à décision
+   explicite de l'utilisateur. La CI vérifie aussi le MSRV avec `--locked`.
 5. Commit dédié `chore(deps): …`, jamais mélangé avec du fonctionnel.
 6. Vulnérabilité connue (`cargo audit` rouge) : la mise à jour passe **avant**
    toute autre tâche.

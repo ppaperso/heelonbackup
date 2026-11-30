@@ -12,7 +12,7 @@ use crate::storage::backup_manifest::{
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
 use crate::storage::{BackupManifest, BackupStatus, FileInfo, LocalHistory, SmbClient};
 use crate::ui;
-use chrono::Local;
+use jiff::Timestamp;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -178,7 +178,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     let history = LocalHistory::open();
     let base = config.remote_base()?;
     let target = SmbTarget::parse(&config.smb.url)?;
-    let name = new_backup_name(Local::now());
+    let name = new_backup_name(Timestamp::now());
 
     let destination = remote::remote_display(&target, &format!("{base}/{name}"));
     print_scan_plan(

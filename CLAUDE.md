@@ -1,6 +1,6 @@
 # HeelonBackup
 
-Sauvegarde Linux → NAS Synology via SMB, Rust édition 2024, MSRV 1.99. CLI
+Sauvegarde Linux → NAS Synology via SMB, Rust édition 2024, MSRV 1.100.1. CLI
 (`heelonbackup <cmd>`) + tableau de bord ratatui (sans argument) ; toute la
 logique métier vit dans `src/service/`, dont la sortie passe par `ui::say!`.
 

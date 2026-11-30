@@ -6,6 +6,7 @@ use crate::storage::backup_manifest::{MANIFEST_FILE, SUMMARY_FILE, is_backup_nam
 use crate::storage::smb_client::{self, Reachability, quote};
 use crate::storage::{BackupManifest, SmbClient};
 use crate::ui;
+use std::io::IsTerminal;
 use std::time::Duration;
 
 /// How long a reachability check waits for the NAS
@@ -34,7 +35,18 @@ pub fn remote_display(target: &SmbTarget, dir: &str) -> String {
 
 /// Ask for the password if needed, then open and test the SMB connection
 pub async fn connect(config: &Config) -> Result<SmbClient> {
-    let password = config.resolve_password()?;
+    let password = if crate::config::has_session_password() {
+        config.resolve_password()?
+    } else if !std::io::stdin().is_terminal()
+        && let Some(password) = config.non_interactive_password()
+    {
+        password
+    } else {
+        match super::keyring::smb_password(config).await? {
+            Some(password) => password,
+            None => config.resolve_password()?,
+        }
+    };
     let target = SmbTarget::parse(&config.smb.url)?;
     let spinner = ui::spinner(format!("Connecting to {target}..."));
     let result = SmbClient::connect(config, password).await;

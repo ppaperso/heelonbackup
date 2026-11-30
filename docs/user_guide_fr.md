@@ -150,6 +150,7 @@ Voici une explication détaillée de toutes les options de configuration :
 | `url` | chaîne | Oui | - | URL du partage SMB (par ex., `smb://192.168.1.100/backup`) |
 | `username` | chaîne | Oui | - | Nom d'utilisateur pour l'authentification SMB |
 | `password` | chaîne | Non | null | Mot de passe (optionnel, préférer la variable d'environnement) |
+| `keyring` | booléen | Non | false | Active le trousseau de session pour SMB |
 | `workgroup` | chaîne | Non | null | Nom du groupe de travail ou domaine |
 | `timeout` | entier | Non | 30 | Délai d'attente de connexion en secondes |
 | `encrypt` | booléen | Non | true | Exiger le chiffrement SMB3 |
@@ -229,7 +230,9 @@ HeelonBackup prend en charge les variables d'environnement suivantes :
 
 #### `HEELONBACKUP_SMB_PASSWORD`
 
-Dans un **terminal interactif**, le mot de passe SMB est demandé via une
+Avec `"keyring": true` dans `smb`, le trousseau de session est consulté en
+priorité en mode interactif ; voir [Authentification](configuration.md#authentication).
+Sinon, ou si le secret est absent, le mot de passe SMB est demandé via une
 **saisie masquée** au lancement de la connexion NAS (la console interactive le
 demande une seule fois par session, en mémoire uniquement) — il n'est jamais lu
 depuis l'environnement, jamais stocké dans l'historique du shell, et jamais
@@ -492,6 +495,10 @@ Cela affiche :
 - Vitesse de transfert
 - Statut (complété, complété avec erreurs, échoué)
 
+Les heures sont affichées dans le fuseau horaire local du système. Les nouveaux
+manifestes enregistrent les horodatages en UTC ; les anciens manifestes avec un
+décalage horaire restent lisibles.
+
 Pour plus de détails :
 
 ```bash
@@ -642,7 +649,8 @@ Actions :
 
 Chaque flux utilise le même moteur que les commandes CLI : la sortie affichée
 dans le panneau Terminal est identique à celle de la CLI. Le mot de passe SMB
-est demandé **une seule fois par session** dans une boîte de saisie masquée
+provient du trousseau activé ou est demandé **une seule fois par session** dans
+une boîte de saisie masquée
 (jamais affiché), gardé en mémoire uniquement et oublié à la fermeture de la
 console ou si le NAS le refuse ; `HEELONBACKUP_SMB_PASSWORD` n'est utilisée que
 pour les runs non interactifs. Dans une boîte de dialogue, `Échap` / `Ctrl-C`
@@ -790,7 +798,8 @@ error: SMB authentication failed: session setup failed
 
 - Vérifiez votre nom d'utilisateur et mot de passe
 - Vérifiez si l'utilisateur a accès au partage
-- Dans un terminal, le mot de passe est demandé masqué au lancement ; pour les
+- Sans secret dans le trousseau activé, le mot de passe est demandé masqué dans
+  un terminal ; pour les
   scripts/cron, utilisez la variable d'environnement :
 
 ```bash
@@ -898,17 +907,16 @@ smbclient //nas-ip/share -U votre_utilisateur -c "ls"
 
 ### Sécurité du Mot de Passe
 
-**Meilleure Pratique** : dans un terminal, le mot de passe SMB est demandé via
-une saisie masquée — il n'est jamais stocké sur disque ni dans l'historique du
-shell. Pour les runs non interactifs (scripts, cron), utilisez la variable
-d'environnement, jamais un mot de passe en dur :
+**Meilleure Pratique** : utilisez une saisie masquée ou le trousseau de session
+activé explicitement. Pour les runs non interactifs (scripts, cron), utilisez la
+variable d'environnement ou un trousseau accessible, jamais un mot de passe en
+dur :
 
 ```bash
 export HEELONBACKUP_SMB_PASSWORD="votre_mot_de_passe"
 ```
 
-Cela garantit que le mot de passe n'est pas stocké sur disque et n'est
-disponible que pour la session en cours.
+Le mot de passe n'est jamais transmis dans les arguments de commande.
 
 ### Chiffrement
 

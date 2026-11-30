@@ -123,9 +123,9 @@ considerations:
 
 ### Password Storage
 
-- **Recommended (interactive)**: the password is asked with a **masked prompt**
-  when the NAS connection starts — nothing is stored in the shell history, the
-  environment or on disk
+- **Interactive**: use the **masked prompt**, or explicitly enable the session
+  keyring with `smb.keyring`. The keyring entry is shared by all configurations
+  that opt in; enable it only for the intended NAS and account.
 - **Non-interactive runs only** (scripts, cron, `sudo` without a tty): use the
   `HEELONBACKUP_SMB_PASSWORD` environment variable (when set and not empty)
 - **Alternative (non-interactive)**: store in the configuration file
@@ -139,7 +139,7 @@ considerations:
 HeelonBackup includes the following security features:
 
 1. **SHA-256 Checksums**: Every file is verified using cryptographic hashes
-2. **Secure Password Handling**: masked prompt in interactive sessions
+2. **Secure Password Handling**: masked prompt or opt-in session keyring
    (environment variable only for non-interactive runs); the password never
    appears on a command line, in logs or in errors
 3. **SMB3 Encryption**: Support for encrypted SMB connections

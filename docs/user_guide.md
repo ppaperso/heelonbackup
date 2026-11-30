@@ -146,6 +146,7 @@ Here's a detailed explanation of all configuration options:
 | `url` | string | Yes | - | SMB share URL (e.g., `smb://192.168.1.100/backup`) |
 | `username` | string | Yes | - | Username for SMB authentication |
 | `password` | string | No | null | Password (optional, prefer environment variable) |
+| `keyring` | boolean | No | false | Opt in to the session keyring for SMB |
 | `workgroup` | string | No | null | Workgroup or domain name |
 | `timeout` | integer | No | 30 | Connection timeout in seconds |
 | `encrypt` | boolean | No | true | Require SMB3 encryption |
@@ -225,7 +226,9 @@ HeelonBackup supports the following environment variables:
 
 #### `HEELONBACKUP_SMB_PASSWORD`
 
-In an **interactive terminal**, the SMB password is asked with a **masked
+With `"keyring": true` in `smb`, the session keyring is checked first in
+interactive mode; see [Authentication](configuration.md#authentication).
+Otherwise, or when no entry exists, the SMB password is asked with a **masked
 prompt** when the NAS connection starts (the interactive console asks it once
 per session, in memory only) — it is never read from the environment, never
 stored in the shell history, and never displayed:
@@ -480,6 +483,9 @@ This displays:
 - Transfer rate
 - Status (completed, completed with errors, failed)
 
+Times are displayed in the system's local time zone. New backup manifests store
+timestamps in UTC; manifests with older time-zone offsets remain readable.
+
 For more details:
 
 ```bash
@@ -620,8 +626,9 @@ Actions:
   like the CLI.
 
 Every flow uses the same engine as the CLI commands, so the output in the
-terminal pane is identical to the CLI output. The SMB password is asked **once
-per console session** in a masked dialog (never displayed), kept in memory only
+terminal pane is identical to the CLI output. The SMB password is retrieved
+from the enabled keyring or asked **once per console session** in a masked
+dialog (never displayed), kept in memory only
 and forgotten when the console closes or when the NAS rejects it;
 `HEELONBACKUP_SMB_PASSWORD` is only used for non-interactive runs. In a dialog,
 `Esc` / `Ctrl-C` cancel and go back. While an operation runs, `Ctrl-C`
@@ -768,7 +775,8 @@ error: SMB authentication failed: session setup failed
 
 - Verify your username and password
 - Check if the user has access to the share
-- In a terminal the password is asked masked at launch; for scripts/cron, use
+- Without an enabled keyring entry, the password is asked masked in a terminal;
+  for scripts/cron, use
   the environment variable:
 
 ```bash
@@ -874,9 +882,9 @@ smbclient //nas-ip/share -U your_username -c "ls"
 
 ### Password Security
 
-**Best Practice**: in a terminal, the SMB password is asked with a masked prompt
-— it is never stored on disk nor in the shell history. For non-interactive runs
-(scripts, cron), use the environment variable, never a hardcoded password:
+**Best Practice**: use a masked prompt or the opt-in session keyring. For
+non-interactive runs (scripts, cron), use the environment variable or an
+available session keyring, never a hardcoded password:
 
 ```bash
 export HEELONBACKUP_SMB_PASSWORD="your_password"   # non-interactive runs only

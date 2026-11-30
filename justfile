@@ -111,6 +111,18 @@ restore-dryrun backup target:
 restore-execute backup target:
     cargo run --release -- restore {{quote(backup)}} --target {{quote(target)}}
 
+# Preview the synthetic NAS test without connecting to the NAS
+nas-test-preview:
+    bash scripts/nas-test.sh preview
+
+# Back up the synthetic test files to the development NAS folder
+nas-test-backup:
+    bash scripts/nas-test.sh backup
+
+# Verify, restore, and compare the synthetic backup
+nas-test-restore backup:
+    bash scripts/nas-test.sh restore {{quote(backup)}}
+
 # ============================================
 # FULL LAPTOP BACKUP (SYSTEM + /home/Patrick)
 # ============================================

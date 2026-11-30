@@ -9,7 +9,7 @@ use crate::error::Result;
 use crate::storage::smb_client::Reachability;
 use crate::storage::{BackupManifest, BackupStatus, LocalHistory};
 use crate::ui;
-use chrono::Local;
+use jiff::Timestamp;
 
 /// A last successful backup older than this is flagged as stale
 pub(crate) const STALE_DAYS: i64 = 7;
@@ -92,7 +92,7 @@ fn print_verdict(history: &[BackupManifest], last: &BackupManifest) -> Exit {
             ui::say!("❌ No successful backup recorded.");
             Exit::Failure
         }
-        Some(ok) if (Local::now() - ok.started_at).num_days() >= STALE_DAYS => {
+        Some(ok) if (Timestamp::now() - ok.started_at).as_secs() / 86_400 >= STALE_DAYS => {
             ui::say!(
                 "⚠️  The last successful backup is {} old ({}). Time for a new one!",
                 ui::age(ok.started_at).trim_end_matches(" ago"),

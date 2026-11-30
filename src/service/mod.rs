@@ -8,6 +8,7 @@
 pub(crate) mod backup;
 pub(crate) mod config;
 pub(crate) mod history;
+pub(crate) mod keyring;
 pub(crate) mod remote;
 pub(crate) mod restore;
 pub(crate) mod seal;

@@ -132,7 +132,7 @@ This project is expected to **stay up to date**:
   test suite.
 - Run `cargo audit` and address any known vulnerabilities **as a priority**.
 - `Cargo.lock` is committed and must be updated together with `Cargo.toml`; the
-  MSRV declared in `Cargo.toml` (Rust 1.99) must still hold after updates.
+  MSRV declared in `Cargo.toml` (Rust 1.100.1) must still hold after updates.
 - Put dependency updates in a dedicated commit (e.g.
   `chore(deps): bump dirs to 7 and sha2 to 0.11`), never mixed with functional
   changes.
@@ -180,7 +180,7 @@ You can also contribute by:
 
 ### Prerequisites
 
-- Rust 2024 edition (latest stable recommended, MSRV 1.99)
+- Rust 2024 edition, MSRV 1.100.1 (`rustup` selects the project toolchain)
 - `smbclient` installed (`sudo dnf install samba-client` or equivalent)
 - Git
 - Cargo (comes with Rust)
@@ -207,6 +207,7 @@ sudo pacman -S smbclient
 git clone https://github.com/heelon/heelonbackup.git
 cd heelonbackup
 
+# rustup automatically selects Rust 1.100.1 for this repository
 # Build the project
 cargo build
 

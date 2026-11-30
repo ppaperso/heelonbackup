@@ -53,6 +53,7 @@ The `smb` section configures the connection to your SMB server (Synology NAS).
 | `url` | string | **Yes** | - | SMB share URL in the format `smb://host[:port]/share[/folder]` |
 | `username` | string | **Yes** | - | Username for SMB authentication |
 | `password` | string | No | null | Password for SMB authentication (optional, non-interactive runs only; interactively a masked prompt is used) |
+| `keyring` | boolean | No | false | Retrieve the shared HeelonBackup SMB password from the session keyring |
 | `workgroup` | string | No | null | Workgroup or domain name |
 | `timeout` | integer | No | 30 | Connection timeout in seconds (0 = no timeout) |
 | `encrypt` | boolean | No | true | Require SMB3 encryption for the connection |
@@ -87,13 +88,26 @@ smb://server:port/share
 
 ### Authentication
 
-**Recommended (interactive):** in a terminal, the password is asked with a
-masked prompt when the NAS connection starts (the interactive console asks it
-once per session and keeps it in memory only) — nothing is stored in the shell
-history, the environment or on disk.
+Optionally set `"keyring": true` in `smb` to use the session keyring. Store the
+password with a masked prompt:
+
+```bash
+secret-tool store --label="HeelonBackup SMB" application heelonbackup purpose smb
+```
+
+The entry is shared by every configuration enabling this option, so only enable
+it for the intended NAS and account. Install `secret-tool` and unlock the
+session keyring. An absent entry falls back to the existing prompt or
+non-interactive sources; lookup errors are reported. Do not print lookup output.
+
+**Without a keyring entry (interactive):** in a terminal, the password is asked
+with a masked prompt when the NAS connection starts (the interactive console
+asks it once per session and keeps it in memory only) — nothing is stored in
+the shell history, the environment or on disk.
 
 **Non-interactive runs only** (scripts, cron, `sudo` without a tty): use the
-`HEELONBACKUP_SMB_PASSWORD` environment variable (set and not empty):
+`HEELONBACKUP_SMB_PASSWORD` environment variable (set and not empty). It and
+`smb.password` take precedence over the keyring in non-interactive runs:
 
 ```bash
 # Set password for a non-interactive run
