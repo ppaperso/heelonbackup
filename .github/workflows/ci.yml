@@ -16,7 +16,7 @@ jobs:
     name: Build and Test
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@v7.0.1
 
     - name: Install smbclient
       run: sudo apt-get update && sudo apt-get install -y smbclient
@@ -52,7 +52,7 @@ jobs:
     name: MSRV (1.100.1)
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@v7.0.1
 
     - name: Install Rust 1.100.1
       uses: dtolnay/rust-toolchain@stable
@@ -74,7 +74,7 @@ jobs:
     needs: [build, msrv]
     if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v')
     steps:
-    - uses: actions/checkout@v4.1.1
+    - uses: actions/checkout@v7.0.1
 
     - name: Install musl toolchain
       run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -105,7 +105,7 @@ jobs:
         "$binary" --version
 
     - name: Upload release binary
-      uses: actions/upload-artifact@v4.3.0
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: heelonbackup-linux-amd64
         path: target/x86_64-unknown-linux-musl/release/heelonbackup
