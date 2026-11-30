@@ -355,8 +355,9 @@ your contribution!
 
 For a release, tag the verified `main` commit with a `v`-prefixed version and
 push the tag. CI runs both checks before building the release binary and
-uploading it as a workflow artifact. Publish the GitHub release separately
-after verifying that run.
+uploading the static Linux x86-64 binary as a workflow artifact. The release
+build also runs on pull requests. Publish the GitHub release separately after
+verifying the tag run.
 
 ## 🎁 Recognition
 
