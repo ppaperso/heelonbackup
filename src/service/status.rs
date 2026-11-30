@@ -108,7 +108,10 @@ fn print_verdict(history: &[BackupManifest], last: &BackupManifest) -> Exit {
             );
             Exit::Warnings
         }
-        Some(ok) if ok.status == BackupStatus::CompletedWithErrors => Exit::Warnings,
+        Some(ok) if ok.status == BackupStatus::CompletedWithErrors || ok.skipped_count > 0 => {
+            ui::say!("⚠️  Some files or sources were not backed up; check the detailed status.");
+            Exit::Warnings
+        }
         Some(_) => Exit::Success,
     }
 }

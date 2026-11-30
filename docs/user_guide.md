@@ -329,8 +329,14 @@ This will:
 1. Scan all files in your configured source directories
 2. Exclude files matching your exclusion patterns
 3. Transfer files to your NAS via SMB
-4. Verify the integrity of transferred files
+4. Check presence and size of transferred files when verification is enabled
 5. Create a manifest with all backup metadata
+
+Skipped files and missing configured sources produce a warning, even during a
+dry run. Review the details before proceeding. Exclusions are intentional and
+are not counted as skipped. Retention is not applied after an incomplete backup;
+only clean full backups count toward the retention limit. A deep verification
+checks the hashes of saved files but cannot check files that were never saved.
 
 ### Sealing Sensitive Sources
 
@@ -339,6 +345,12 @@ SMB3 encrypts transport, not files stored on the NAS. Configure
 Remove `~/.ssh` from ordinary sources; a parent source can remain, because
 sealed paths are automatically excluded from plaintext scans. No executable
 `age` is needed for sealing: its encryption library is integrated.
+
+For a database, close the application and seal a directory containing the
+database and any journal or WAL files, or use a consistent database export.
+Add other sensitive directories, such as recovery codes, as separate sealed
+sources. Only explicitly configured paths are protected; an entire home
+directory is not automatically encrypted.
 
 **Everything can be done from the console**, without preparation commands:
 
@@ -618,8 +630,12 @@ Actions:
 - **Seal sensitive sources** (`e`): local archive creation, sealed-only backup
   (mandatory dry-run), adding/updating a source, or masked keyring passphrase
   storage. Writes/transfers require confirmation.
-- **Configuration**: show, sources/exclusions, check, path, external editor, or
-  guided sealed-source configuration.
+- **Configuration** (`c`): show, sources/exclusions, check and path. “Edit
+  common settings in the console” changes the NAS URL, SMB user and workgroup,
+  keyring, encryption, sources, exclusions, NAS folder and retention. Each
+  change is validated and requires confirmation before saving. The DEV or PROD
+  mode and file path are displayed; other settings are preserved. The external
+  editor and guided sealed-source configuration remain available.
 - **Langue / Language** (`L`): switch the console between English and French;
   the choice is saved in the configuration file (`"language": "en"` or `"fr"`,
   default `"en"`). The operation output in the terminal pane stays in English,
@@ -635,6 +651,21 @@ and forgotten when the console closes or when the NAS rejects it;
 interrupts it and the dashboard stays open; otherwise `q`, `Esc` or `Ctrl-C`
 quit (exit code 0). Without a terminal, the console refuses to start (exit code
 1). Passing any subcommand keeps the classic CLI behavior.
+
+To use the existing HeelonBackup SMB session-keyring entry, choose `c` → “Edit
+common settings in the console” → “SMB session keyring”, answer yes and confirm.
+The entry is shared: enable it only for the matching NAS and account. Unlock the
+keyring first; see [Authentication](configuration.md#authentication) for the
+required attributes.
+
+The terminal environment selects the mode: `HEELONBACKUP_ENV=dev` selects DEV;
+otherwise it is PROD. `just` always selects DEV. The console displays the mode,
+and `heelonbackup config path` shows the selected file. To start explicitly in
+production from a terminal where the variable is set:
+
+```bash
+env -u HEELONBACKUP_ENV heelonbackup
+```
 
 ## 🚀 Advanced Features
 

@@ -709,6 +709,64 @@ mod tests {
     }
 
     #[test]
+    fn multiple_sensitive_files_and_directories_are_sealed_and_recoverable() {
+        let (dir, sealed) = fixture();
+        let database = dir.path().join("synthetic-vault.db");
+        let otp = dir.path().join("synthetic-otp");
+        fs::write(&database, b"synthetic database contents").unwrap();
+        fs::create_dir(&otp).unwrap();
+        fs::write(otp.join("codes"), b"synthetic otp contents").unwrap();
+        let mut config = Config {
+            sealed: Some(sealed.clone()),
+            ..Config::default()
+        };
+        for (source, archive) in [(&database, "vault.tar.gz.age"), (&otp, "otp.tar.gz.age")] {
+            config = configure_item(
+                &config,
+                source.to_string_lossy().into_owned(),
+                archive.into(),
+                sealed.staging_dir.clone(),
+            )
+            .unwrap();
+        }
+        let plan = Plan::new(config.sealed.as_ref().unwrap()).unwrap();
+        let _prepared = prepare(
+            &plan,
+            secret("test passphrase".into()).unwrap(),
+            &Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let restore = dir.path().join("restored-multiple");
+        fs::create_dir(&restore).unwrap();
+        for (archive, expected) in [
+            (
+                "vault.tar.gz.age",
+                b"synthetic database contents".as_slice(),
+            ),
+            ("otp.tar.gz.age", b"synthetic otp contents".as_slice()),
+        ] {
+            let ciphertext = fs::read(plan.staging.join(archive)).unwrap();
+            assert!(
+                !ciphertext
+                    .windows(expected.len())
+                    .any(|part| part == expected)
+            );
+            let plaintext = decrypt(&ciphertext, "test passphrase").unwrap();
+            tar::Archive::new(flate2::read::GzDecoder::new(&plaintext[..]))
+                .unpack(&restore)
+                .unwrap();
+        }
+        assert_eq!(
+            fs::read(restore.join("synthetic-vault.db")).unwrap(),
+            b"synthetic database contents"
+        );
+        assert_eq!(
+            fs::read(restore.join("synthetic-otp/codes")).unwrap(),
+            b"synthetic otp contents"
+        );
+    }
+
+    #[test]
     fn failed_or_cancelled_seal_keeps_old_archive_and_removes_temporary_files() {
         let (_dir, mut config) = fixture();
         let extra = PathBuf::from(&config.items[0].path).join("extra");

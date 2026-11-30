@@ -335,8 +335,15 @@ Cela va :
 1. Scanner tous les fichiers dans vos répertoires sources configurés
 2. Exclure les fichiers correspondant à vos motifs d'exclusion
 3. Transférer les fichiers vers votre NAS via SMB
-4. Vérifier l'intégrité des fichiers transférés
+4. Vérifier la présence et la taille des fichiers si la vérification est activée
 5. Créer un manifest avec toutes les métadonnées de sauvegarde
+
+Les fichiers ignorés et les sources configurées introuvables produisent un
+avertissement, même en dry-run. Vérifiez les détails avant de continuer. Les
+exclusions intentionnelles ne sont pas comptées comme éléments ignorés. La
+rétention ne s'applique pas après un backup incomplet ; seuls les backups
+complets sans erreur comptent dans sa limite. Une vérification approfondie
+contrôle les empreintes des fichiers sauvegardés, pas ceux jamais sauvegardés.
 
 ### Sceller les sources sensibles
 
@@ -346,6 +353,12 @@ au repos. Retirez `~/.ssh` des sources ordinaires ; une source parente peut
 rester, car les chemins scellés sont automatiquement exclus des scans en clair.
 Le chiffrement age est intégré : aucun exécutable `age` à installer pour
 sceller.
+
+Pour une base de données, fermez l'application et scellez le dossier contenant
+la base et ses éventuels fichiers de journal ou WAL, ou utilisez un export
+cohérent de la base. Ajoutez les autres dossiers sensibles, comme les codes de
+récupération, en sources scellées distinctes. Seuls les chemins configurés sont
+protégés ; l'ensemble du dossier personnel n'est pas chiffré automatiquement.
 
 **Tout peut se faire depuis la console**, sans commandes de préparation :
 
@@ -640,8 +653,13 @@ Actions :
   archives uniquement (dry-run obligatoire), ajout/modification d'une source, ou
   enregistrement masqué de la passphrase dans le trousseau. Chaque
   écriture/transfert demande confirmation.
-- **Configuration** : affichage, sources/exclusions, validation, chemin, éditeur
-  externe, ou configuration guidée d'une source scellée.
+- **Configuration** (`c`) : affichage, sources/exclusions, validation et chemin.
+  « Modifier les réglages courants dans la console » permet de modifier le NAS,
+  l'utilisateur et le groupe SMB, le trousseau, le chiffrement, les sources,
+  exclusions, dossier NAS et rétention. Chaque modification est validée et
+  demande confirmation avant l'enregistrement. Le mode DEV ou PROD et le chemin
+  du fichier sont affichés ; les autres réglages sont conservés. L'éditeur
+  externe et la configuration guidée d'une source scellée restent disponibles.
 - **Langue / Language** (`L`) : bascule la console entre anglais et français ;
   le choix est enregistré dans le fichier de configuration (`"language" : "en"`
   ou `"fr"`, défaut `"en"`). La sortie des opérations dans le panneau Terminal
@@ -658,6 +676,22 @@ annulent et reviennent en arrière. Pendant une opération, `Ctrl-C` l'interromp
 et le tableau de bord reste ouvert ; sinon `q`, `Échap` ou `Ctrl-C` quittent
 (code de sortie 0). Sans terminal, la console refuse de démarrer (code de sortie
 1). Toute sous-commande conserve le comportement CLI classique.
+
+Pour utiliser le mot de passe SMB déjà enregistré pour HeelonBackup dans le
+trousseau de session, choisissez `c` → « Modifier les réglages courants dans la
+console » → « Trousseau de session SMB », répondez oui puis confirmez. Cette
+entrée est partagée : ne l'activez que pour le NAS et le compte correspondants.
+Le trousseau doit être déverrouillé ; voir
+[Authentification](configuration.md#authentication) pour les attributs attendus.
+
+Le mode vient de l'environnement du terminal : `HEELONBACKUP_ENV=dev` sélectionne
+DEV, sinon PROD. `just` sélectionne toujours DEV. La console affiche le mode et
+`heelonbackup config path` indique le fichier utilisé. Pour démarrer
+explicitement en production depuis un terminal où la variable est définie :
+
+```bash
+env -u HEELONBACKUP_ENV heelonbackup
+```
 
 ## 🚀 Fonctionnalités Avancées
 

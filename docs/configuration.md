@@ -95,6 +95,10 @@ password with a masked prompt:
 secret-tool store --label="HeelonBackup SMB" application heelonbackup purpose smb
 ```
 
+In the interactive console, `c` → “Edit common settings in the console” →
+“SMB session keyring” changes this setting after confirmation, without an
+external editor.
+
 The entry is shared by every configuration enabling this option, so only enable
 it for the intended NAS and account. Install `secret-tool` and unlock the
 session keyring. An absent entry falls back to the existing prompt or
@@ -364,9 +368,10 @@ smb://nas/backup/my_backups/20261006_180000/
 
 ### Retention
 
-The `retention` option specifies how many backups to keep. When a new backup is
-created and the number of backups exceeds this value, the oldest backups are
-automatically deleted.
+The `retention` option specifies how many clean full backups to keep. Retention
+is applied only after a full backup without failed or skipped entries; a partial
+or incomplete backup never triggers deletion. Incomplete and partial backups
+do not count toward the clean full-backup limit.
 
 ```json
 "storage": {

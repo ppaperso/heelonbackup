@@ -211,12 +211,12 @@ impl BackupManifest {
         }
     }
 
-    /// Set the final status from the transfer results
+    /// Set the final status from transfer results and skipped sources or files.
     pub fn finish(&mut self) {
         self.finished_at = Some(Timestamp::now());
-        self.status = match (self.failed_count, self.file_count) {
-            (0, _) => BackupStatus::Completed,
-            (_, 0) => BackupStatus::Failed,
+        self.status = match (self.failed_count, self.skipped_count, self.file_count) {
+            (0, 0, _) => BackupStatus::Completed,
+            (_, _, 0) => BackupStatus::Failed,
             _ => BackupStatus::CompletedWithErrors,
         };
     }
@@ -444,6 +444,15 @@ mod tests {
         empty.add_failure("/b".into(), "denied".into());
         empty.finish();
         assert_eq!(empty.status, BackupStatus::Failed);
+
+        let mut skipped = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        skipped.add_file("/a".into(), info(10));
+        skipped.skipped_count = 1;
+        skipped.finish();
+        assert_eq!(skipped.status, BackupStatus::CompletedWithErrors);
+        skipped.file_count = 0;
+        skipped.finish();
+        assert_eq!(skipped.status, BackupStatus::Failed);
     }
 
     #[test]

@@ -23,7 +23,7 @@ use tracing::warn;
 pub struct BackupRequest {
     /// Files or folders to back up instead of the configured sources
     pub paths: Vec<PathBuf>,
-    /// Scan and check the connection, but transfer nothing
+    /// Scan without connecting to the NAS or transferring files
     pub dry_run: bool,
     /// With dry_run: print every file that would be backed up
     pub list: bool,
@@ -56,8 +56,9 @@ fn resolve_sources(
     config: &Config,
     request: &BackupRequest,
     sealed: Option<&seal::Plan>,
-) -> Result<Vec<PathBuf>> {
+) -> Result<(Vec<PathBuf>, Vec<crate::storage::FileIssue>)> {
     let mut sources = Vec::new();
+    let mut skipped = Vec::new();
     if request.paths.is_empty() {
         for source in &config.backup.sources {
             let path = expand_tilde(source);
@@ -67,7 +68,10 @@ fn resolve_sources(
             }
             match path.canonicalize() {
                 Ok(p) => sources.push(p),
-                Err(e) => warn!("Source {} ignored: {e}", path.display()),
+                Err(e) => skipped.push(crate::storage::FileIssue {
+                    path: path.to_string_lossy().into_owned(),
+                    reason: format!("cannot resolve configured source: {e}"),
+                }),
             }
         }
         if sources.is_empty() && sealed.is_none() {
@@ -88,7 +92,7 @@ fn resolve_sources(
     }
     sources.sort();
     sources.dedup();
-    Ok(sources)
+    Ok((sources, skipped))
 }
 
 async fn scan_sources(
@@ -133,7 +137,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     let config = effective_config(config, &request);
     Excludes::new(&config.backup.excludes)?;
     let sealed = config.sealed.as_ref().map(seal::Plan::new).transpose()?;
-    let mut sources = resolve_sources(&config, &request, sealed.as_ref())?;
+    let (mut sources, skipped_sources) = resolve_sources(&config, &request, sealed.as_ref())?;
     let include_archives = sealed
         .as_ref()
         .is_some_and(|plan| plan.includes_archives(&sources, request.paths.is_empty()));
@@ -163,6 +167,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     };
     let started = Instant::now();
     let mut report = scan_sources(&config, sources.clone(), protected).await?;
+    report.skipped.extend(skipped_sources);
     if include_archives && !request.dry_run {
         let archives = sealed
             .as_ref()
@@ -195,7 +200,11 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
             ui::say!(
                 "Only sealed archives are planned; their contents are not read during a dry run."
             );
-            return Ok(Exit::Success);
+            return Ok(if report.skipped.is_empty() {
+                Exit::Success
+            } else {
+                Exit::Warnings
+            });
         }
         print_nothing_to_back_up();
         return Ok(if report.skipped.is_empty() {
@@ -207,7 +216,11 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
 
     if request.dry_run {
         print_dry_run(&report, request.list);
-        return Ok(Exit::Success);
+        return Ok(if report.skipped.is_empty() {
+            Exit::Success
+        } else {
+            Exit::Warnings
+        });
     }
 
     let client = remote::connect(&config).await?;
@@ -363,7 +376,7 @@ async fn execute(
 
     if manifest.partial {
         // backup of specific paths: old backups are left untouched
-    } else if manifest.status == BackupStatus::Completed {
+    } else if retention_allowed(manifest) {
         apply_retention(config, client, history, &manifest.name).await;
     } else if manifest.status == BackupStatus::CompletedWithErrors && config.storage.retention > 0 {
         print_retention_kept();
@@ -378,6 +391,13 @@ async fn execute(
             _ => Exit::Failure,
         }
     })
+}
+
+fn retention_allowed(manifest: &BackupManifest) -> bool {
+    !manifest.partial
+        && manifest.status == BackupStatus::Completed
+        && manifest.skipped_count == 0
+        && manifest.failed_count == 0
 }
 
 /// Upload `summary.json` (and `manifest.json` unless `summary_only`)
@@ -399,7 +419,7 @@ async fn upload_json(
         .await
 }
 
-/// Keep the newest `storage.retention` complete backups (the current one included).
+/// Keep the newest `storage.retention` clean full backups (the current one included).
 /// Failed, interrupted and partial backups older than the current one are removed as well,
 /// unless they are newer than the oldest complete backup that is kept.
 async fn apply_retention(
@@ -443,16 +463,12 @@ fn retention_candidates<'a>(
     let mut kept_full = 1; // the current backup
     let mut to_delete = Vec::new();
     for (name, summary) in backups.iter().filter(|(n, _)| n.as_str() < current) {
-        let full = summary
-            .as_ref()
-            .is_some_and(|s| s.status.is_usable() && !s.partial);
-        let partial_ok = summary
-            .as_ref()
-            .is_some_and(|s| s.status.is_usable() && s.partial);
-        if full && kept_full < keep {
+        let clean_full = summary.as_ref().is_some_and(retention_allowed);
+        let usable = summary.as_ref().is_some_and(|s| s.status.is_usable());
+        if clean_full && kept_full < keep {
             kept_full += 1;
-        } else if partial_ok && kept_full < keep {
-            // partial backups are kept while they are newer than the oldest kept full backup
+        } else if usable && kept_full < keep {
+            // Partial and incomplete backups do not replace a clean full backup.
         } else {
             to_delete.push(name.as_str());
         }
@@ -514,7 +530,11 @@ fn print_dry_run(report: &ScanReport, list: bool) {
             }
         }
     }
-    ui::say!("✅ Dry run OK: nothing was transferred.");
+    if report.skipped.is_empty() {
+        ui::say!("✅ Dry run OK: nothing was transferred.");
+    } else {
+        ui::say!("⚠️  Dry run completed with skipped entries: nothing was transferred.");
+    }
 }
 
 fn print_connected(target: &SmbTarget, encrypt: bool) {
@@ -627,11 +647,16 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let sensitive = dir.path().join(".ssh");
+        let database = dir.path().join("vault.db");
+        let otp = dir.path().join("otp");
         let staging = dir.path().join("sealed");
         fs::create_dir(&sensitive).unwrap();
+        fs::create_dir(&otp).unwrap();
         fs::create_dir(&staging).unwrap();
         fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(sensitive.join("id_test"), b"synthetic key").unwrap();
+        fs::write(&database, b"synthetic database").unwrap();
+        fs::write(otp.join("codes"), b"synthetic otp").unwrap();
         fs::write(dir.path().join("ordinary"), b"data").unwrap();
         fs::write(staging.join("accidental-plaintext"), b"secret").unwrap();
         let archive = staging.join("ssh.tar.gz.age");
@@ -641,13 +666,25 @@ mod tests {
         config.sealed = Some(SealedConfig {
             staging_dir: staging.to_str().unwrap().into(),
             secret: SealSecret::default(),
-            items: vec![SealedItem {
-                path: sensitive.to_str().unwrap().into(),
-                archive: "ssh.tar.gz.age".into(),
-            }],
+            items: vec![
+                SealedItem {
+                    path: sensitive.to_str().unwrap().into(),
+                    archive: "ssh.tar.gz.age".into(),
+                },
+                SealedItem {
+                    path: database.to_str().unwrap().into(),
+                    archive: "vault.tar.gz.age".into(),
+                },
+                SealedItem {
+                    path: otp.to_str().unwrap().into(),
+                    archive: "otp.tar.gz.age".into(),
+                },
+            ],
         });
         let plan = seal::Plan::new(config.sealed.as_ref().unwrap()).unwrap();
-        let sources = resolve_sources(&config, &BackupRequest::default(), Some(&plan)).unwrap();
+        let (sources, skipped) =
+            resolve_sources(&config, &BackupRequest::default(), Some(&plan)).unwrap();
+        assert!(skipped.is_empty());
         let report = scan_sources(&config, sources, plan.protected_paths())
             .await
             .unwrap();
@@ -677,7 +714,7 @@ mod tests {
         let external = dir.path().join("external");
         fs::write(&external, b"must not follow a staged archive symlink").unwrap();
         std::os::unix::fs::symlink(&external, &archive).unwrap();
-        let selected = resolve_sources(
+        let (selected, skipped) = resolve_sources(
             &config,
             &BackupRequest {
                 paths: vec![archive.clone()],
@@ -686,6 +723,7 @@ mod tests {
             Some(&plan),
         )
         .unwrap();
+        assert!(skipped.is_empty());
         assert_eq!(selected, vec![archive.clone()]);
         assert!(scan_archives(&config, vec![archive.clone()]).await.is_err());
         fs::remove_file(&archive).unwrap();
@@ -732,15 +770,50 @@ mod tests {
             backup("20251231_000000", Completed, false),
         ];
         let deleted = retention_candidates(&backups, "20260107_000000", 3);
-        assert_eq!(
-            deleted,
-            vec![
-                "20260106_000000",
-                "20260103_000000",
-                "20260101_000000",
-                "20251231_000000"
-            ]
-        );
+        assert_eq!(deleted, vec!["20260106_000000", "20260103_000000"]);
         assert!(retention_candidates(&backups, "20260107_000000", 100).len() == 2);
+    }
+
+    #[test]
+    fn skipped_sources_are_reported_and_do_not_allow_retention() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        config.backup.sources = vec![
+            dir.path().to_string_lossy().into_owned(),
+            dir.path().join("missing").to_string_lossy().into_owned(),
+        ];
+        let (sources, skipped) = resolve_sources(&config, &BackupRequest::default(), None).unwrap();
+        assert_eq!(sources, vec![dir.path().canonicalize().unwrap()]);
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].path, config.backup.sources[1]);
+        assert!(
+            skipped[0]
+                .reason
+                .starts_with("cannot resolve configured source:")
+        );
+        let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        manifest.status = BackupStatus::Completed;
+        assert!(retention_allowed(&manifest));
+        manifest.skipped_count = 1;
+        assert!(!retention_allowed(&manifest));
+
+        config.backup.sources.remove(0);
+        assert!(resolve_sources(&config, &BackupRequest::default(), None).is_err());
+    }
+
+    #[test]
+    fn retention_does_not_count_legacy_skipped_backups_as_clean() {
+        let mut incomplete = backup("20260102_000000", BackupStatus::Completed, false);
+        incomplete.1.as_mut().unwrap().skipped_count = 1;
+        let backups = vec![
+            backup("20260103_000000", BackupStatus::Completed, false),
+            incomplete,
+            backup("20260101_000000", BackupStatus::Completed, false),
+            backup("20251231_000000", BackupStatus::Completed, false),
+        ];
+        assert_eq!(
+            retention_candidates(&backups, "20260103_000000", 2),
+            ["20251231_000000"]
+        );
     }
 }

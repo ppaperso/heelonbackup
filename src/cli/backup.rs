@@ -15,7 +15,7 @@ pub struct BackupArgs {
     #[arg(long, conflicts_with = "paths")]
     pub sealed_only: bool,
 
-    /// Scan and check the connection, but transfer nothing
+    /// Scan without connecting to the NAS or transferring files
     #[arg(short = 'n', long)]
     pub dry_run: bool,
 

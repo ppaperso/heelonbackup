@@ -131,6 +131,7 @@ mod tests {
 
     #[tokio::test]
     async fn configuration_confirmation_and_masked_mismatch_are_safe_in_both_languages() {
+        let _guard = prompt::TEST_LOCK.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("synthetic-keys");
         std::fs::create_dir(&source).unwrap();

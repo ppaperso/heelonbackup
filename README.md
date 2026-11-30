@@ -29,6 +29,13 @@ via SMB.
   created automatically before backup (CLI `seal`, console `e`). See
   [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
 
+### Release notes — 0.3.2 (unreleased)
+
+- Edit common NAS, backup and storage settings in the interactive console,
+  with validation and confirmation before saving.
+- Report skipped files and missing configured sources as warnings; retain older
+  backups when the new backup is incomplete.
+
 ### Release notes — 0.3.1
 
 Includes the changes prepared for 0.3.0, which was not released:

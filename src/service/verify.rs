@@ -78,15 +78,26 @@ pub async fn run(config: &Config, name: Option<&str>, deep: bool) -> Result<Exit
 
     print_verify_report(&manifest, &problems, interrupted, deep);
 
-    Ok(if interrupted {
+    Ok(verification_exit(
+        &manifest,
+        !problems.is_empty(),
+        interrupted,
+    ))
+}
+
+fn verification_exit(manifest: &BackupManifest, has_problems: bool, interrupted: bool) -> Exit {
+    if interrupted {
         Exit::Interrupted
-    } else if !problems.is_empty() {
+    } else if has_problems {
         Exit::Failure
-    } else if !manifest.status.is_usable() || manifest.failed_count > 0 {
+    } else if !manifest.status.is_usable()
+        || manifest.failed_count > 0
+        || manifest.skipped_count > 0
+    {
         Exit::Warnings
     } else {
         Exit::Success
-    })
+    }
 }
 
 // ---- Display ----
@@ -120,7 +131,7 @@ fn print_verify_report(
         ui::say!("⏹  Verification interrupted");
     } else if problems.is_empty() {
         ui::say!(
-            "✅ Backup {} is intact: {ok} files {}",
+            "✅ Backup {}: {ok} saved files {}",
             manifest.name,
             if deep {
                 "with valid checksums"
@@ -143,5 +154,28 @@ fn print_verify_report(
             manifest.status.label()
         );
     }
+    if manifest.skipped_count > 0 {
+        ui::say!(
+            "⚠️  {} file(s) or source(s) were skipped during backup and cannot be verified.",
+            manifest.skipped_count
+        );
+    }
     ui::say!("{}", ui::RULE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::BackupStatus;
+
+    #[test]
+    fn skipped_files_make_verification_warn_even_for_legacy_completed_backups() {
+        let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        manifest.status = BackupStatus::Completed;
+        assert_eq!(verification_exit(&manifest, false, false), Exit::Success);
+        manifest.skipped_count = 1;
+        assert_eq!(verification_exit(&manifest, false, false), Exit::Warnings);
+        assert_eq!(verification_exit(&manifest, true, false), Exit::Failure);
+        assert_eq!(verification_exit(&manifest, false, true), Exit::Interrupted);
+    }
 }

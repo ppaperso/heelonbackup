@@ -43,6 +43,9 @@ pub(crate) enum Request {
 
 static CHANNEL: Mutex<Option<mpsc::UnboundedSender<Request>>> = Mutex::new(None);
 
+#[cfg(test)]
+pub(crate) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Connect the flows to the dashboard loop (`None`: disconnect)
 pub(crate) fn connect(sender: Option<mpsc::UnboundedSender<Request>>) {
     *CHANNEL.lock().unwrap_or_else(|p| p.into_inner()) = sender;

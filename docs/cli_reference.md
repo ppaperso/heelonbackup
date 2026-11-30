@@ -74,7 +74,7 @@ heelonbackup backup [OPTIONS] [PATHS]...
 
 | Option | Short | Type | Description | Default |
 | --- | --- | --- | --- | --- |
-| `--dry-run` | `-n` | flag | Scan and check the connection, but transfer nothing | false |
+| `--dry-run` | `-n` | flag | Scan without connecting to the NAS or transferring files | false |
 | `--list` | `-l` | flag | With `--dry-run`: print every file that would be backed up | false |
 | `--exclude` | `-e` | PATTERN | Extra exclude pattern (glob), **appended** to `backup.excludes` (repeatable) | N/A |
 | `--workers` | `-w` | NUMBER | Parallel SMB sessions for this backup; overrides `backup.workers` (1-16) | CPU count (clamped 1-4) |
@@ -82,6 +82,11 @@ heelonbackup backup [OPTIONS] [PATHS]...
 | `--sealed-only` | | flag | Back up only configured sealed archives; conflicts with positional paths; partial backup without retention | false |
 
 <!-- markdownlint-enable MD013 -->
+
+Missing configured sources and skipped files, including symbolic links, are
+reported as warnings (exit 2), including in a dry run. Intentional exclusion
+patterns are not counted as skipped. Retention never runs after an incomplete
+backup and counts only clean full backups toward its limit.
 
 ### backup Examples
 
@@ -366,6 +371,9 @@ heelonbackup verify 20261007_143022 --deep
 - Compares checksums with those in the manifest
 - Optionally deletes downloaded files after verification
 
+Both modes return a warning if the backup recorded skipped files or sources:
+they cannot verify anything that was never saved, including for older backups.
+
 ---
 
 ## restore
@@ -560,7 +568,7 @@ HeelonBackup uses the following exit codes:
 | --- | --- |
 | 0 | Success |
 | 1 | General error |
-| 2 | Configuration error |
+| 2 | Completed with warnings |
 | 130 | Interrupted by user (Ctrl+C) |
 | 141 | Broken pipe (e.g., `head` command) |
 
@@ -596,3 +604,8 @@ a terminal (exit code 1 otherwise); quitting returns exit code 0, and `Ctrl-C`
 during an operation interrupts it without closing the dashboard. All subcommands
 remain unchanged and fully supported; see the user guides for the « Interactive
 Mode » section.
+
+The Configuration menu offers guided editing of common NAS, backup and storage
+settings without an external editor. Changes are validated and require explicit
+confirmation; the active DEV/PROD mode and configuration path are shown before
+saving. The external editor remains available for advanced settings.
