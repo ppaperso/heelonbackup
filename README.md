@@ -29,15 +29,21 @@ via SMB.
   created automatically before backup (CLI `seal`, console `e`). See
   [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
 
+### Release notes — 0.3.0
+
+- Opt in to retrieving the SMB password from the Linux session keyring.
+- Rust 1.100.1 and updated dependencies; backup timestamps are stored in UTC
+  and displayed in the local time zone.
+- Uses pinned, unreleased age and i18n revisions until their updated
+  dependencies are published.
+- Adds a synthetic NAS backup, verification and restoration test workflow.
+
 ### Release notes — 0.2.0
 
 - Optional `sealed` configuration, local `seal --dry-run`, and automatic
   pre-backup sealing shared by CLI and console.
 - Plaintext exclusion of sensitive paths, private atomic archives, and a staging
   lock held through transfer. Existing configurations behave as before.
-- Uses the age 0.11 maintenance line: age 0.12 currently introduces a transitive
-  cryptographic dependency flagged by `cargo audit`. Audit still reports
-  unmaintained build dependencies; these are not suppressed.
 - Guided console setup of sealed sources and masked keyring passphrases,
   sealed-only backups with mandatory preview, and confirmed local history
   cleanup. CLI equivalents: `backup --sealed-only`, `seal --set-passphrase`,
@@ -48,7 +54,7 @@ via SMB.
 ### System
 
 - Linux Fedora 44+ (or any recent distribution with glibc 2.34+)
-- Rust 1.99+ (MSRV, edition 2024; latest stable recommended)
+- Rust 1.100.1+ (MSRV, edition 2024; `rustup` selects 1.100.1 for this project)
 - `smbclient` installed: `sudo dnf install samba-client`
 - `cifs-utils` for CIFS mounts (optional)
 
@@ -136,6 +142,7 @@ Create the file `~/.config/heelonbackup/config.json`:
 | `url` | SMB share URL (e.g., `smb://nas-ip/share[/folder]`) | **Required** |
 | `username` | Username for SMB connection | **Required** |
 | `password` | Password (optional, prefer environment variable) | `null` |
+| `keyring` | Opt in to the session keyring for the SMB password | `false` |
 | `workgroup` | Workgroup/domain | `null` |
 | `timeout` | Timeout in seconds for each operation | `30` |
 | `encrypt` | Require SMB3 encryption | `true` |
@@ -163,7 +170,7 @@ backing up its profile to avoid inconsistent databases.
 
 ```bash
 # SMB password for NON-interactive runs only (scripts, cron); in a terminal
-# it is asked masked at launch
+# it is asked masked at launch unless the optional keyring is enabled
 export HEELONBACKUP_SMB_PASSWORD="your_password"
 
 # Log level (debug, info, warn, error)
@@ -341,10 +348,10 @@ heelonbackup completions fish > ~/.config/fish/completions/heelonbackup.fish
 
 - **Encryption**: Support for SMB3 traffic encryption
 - **Password Security**: No password storage in logs or command line
-- **Masked password prompt**: in a terminal the SMB password is typed hidden at
-  launch (never stored; the interactive console asks it once per session and
-  keeps it in memory only); `HEELONBACKUP_SMB_PASSWORD` is only for
-  non-interactive runs, and the password is never passed on a command line
+- **Password prompt or keyring**: the SMB password is requested in a masked
+  prompt, or retrieved from the session keyring when explicitly enabled. The
+  console retains it only for the session; `HEELONBACKUP_SMB_PASSWORD` is used
+  only for non-interactive runs. Passwords never appear on command lines.
 - **Verification**: SHA-256 checksums for every backed up file
 - **Permissions**: Preserves original Unix permissions
 
@@ -433,8 +440,8 @@ error: SMB authentication failed: session setup failed
 **Solution**:
 
 - Verify username and password
-- In a terminal the password is asked masked at launch; for scripts/cron use the
-  env var: `export HEELONBACKUP_SMB_PASSWORD="your_password"`
+- Without an enabled keyring entry, the password is asked masked in a terminal;
+  for scripts/cron use `HEELONBACKUP_SMB_PASSWORD`.
 
 ### Missing configuration
 

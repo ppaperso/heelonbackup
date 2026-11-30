@@ -206,6 +206,9 @@ heelonbackup status --all --detailed
 
 ### status Output Format
 
+Times are displayed in the system's local time zone. New manifests store UTC
+timestamps and older manifests with offsets remain readable.
+
 The status command outputs information in the following format:
 
 ```text
@@ -569,7 +572,7 @@ HeelonBackup uses the following exit codes:
 
 | Variable | Description | Example |
 | --- | --- | --- |
-| `HEELONBACKUP_SMB_PASSWORD` | SMB password (overrides config file) | `export HEELONBACKUP_SMB_PASSWORD="secret"` |
+| `HEELONBACKUP_SMB_PASSWORD` | SMB password for non-interactive runs (overrides config and keyring) | `export HEELONBACKUP_SMB_PASSWORD="your_password"` |
 | `RUST_LOG` | Log level | `export RUST_LOG=heelonbackup=debug` |
 
 <!-- markdownlint-enable MD013 -->

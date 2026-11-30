@@ -5,10 +5,10 @@
 //! interactive console installs a [`Sink`] and shows it in its terminal pane.
 
 use crate::config::Environment;
-use chrono::{DateTime, Local};
 use indicatif::{
     HumanBytes, MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle, WeakProgressBar,
 };
+use jiff::{Timestamp, tz::TimeZone};
 use std::io::{self, IsTerminal, Write};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
@@ -197,8 +197,8 @@ pub fn transfer_bar(total_bytes: u64, prefix: &str) -> ProgressBar {
 pub const RULE: &str = "────────────────────────────────────────────────────────────";
 
 /// `3 days ago`, `5 min ago`
-pub fn age(date: DateTime<Local>) -> String {
-    let secs = (Local::now() - date).num_seconds().max(0);
+pub fn age(date: Timestamp) -> String {
+    let secs = (Timestamp::now() - date).as_secs().max(0);
     match secs {
         0..60 => "just now".to_string(),
         60..3600 => format!("{} min ago", secs / 60),
@@ -208,8 +208,10 @@ pub fn age(date: DateTime<Local>) -> String {
 }
 
 /// `2026-01-07 14:32:05`
-pub fn date(d: DateTime<Local>) -> String {
-    d.format("%Y-%m-%d %H:%M:%S").to_string()
+pub fn date(d: Timestamp) -> String {
+    d.to_zoned_datetime(TimeZone::system())
+        .strftime("%Y-%m-%d %H:%M:%S")
+        .to_string()
 }
 
 /// Print at most `max` items, then `... and N more`

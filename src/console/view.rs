@@ -8,8 +8,8 @@ use crate::config::{Environment, SmbTarget};
 use crate::service::status::STALE_DAYS;
 use crate::storage::{BackupManifest, BackupStatus};
 use crate::ui::{self, Stream};
-use chrono::Local;
 use indicatif::ProgressBar;
+use jiff::Timestamp;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -97,7 +97,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         Span::styled(format!(" {env} "), env_style),
     ]);
     let right = Line::from(vec![
-        Span::raw(Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
+        Span::raw(ui::date(Timestamp::now())),
         Span::raw("   "),
         lang(Lang::En, " EN "),
         Span::raw("|"),
@@ -176,7 +176,7 @@ fn status_style(status: BackupStatus) -> Style {
 }
 
 fn age_secs(m: &BackupManifest) -> i64 {
-    (Local::now() - m.started_at).num_seconds()
+    (Timestamp::now() - m.started_at).as_secs()
 }
 
 fn draw_last(frame: &mut Frame, area: Rect, app: &App, s: &Strings) {
@@ -217,7 +217,7 @@ fn draw_last(frame: &mut Frame, area: Rect, app: &App, s: &Strings) {
         lines.push(field(s.field_duration, ui::duration(d)));
     }
     match app.history.iter().find(|m| m.status.is_usable()) {
-        Some(ok) if (Local::now() - ok.started_at).num_days() >= STALE_DAYS => {
+        Some(ok) if (Timestamp::now() - ok.started_at).as_secs() / 86_400 >= STALE_DAYS => {
             lines.push(Line::from(format!(" ⚠ {}", s.stale_warning)).fg(Color::Yellow));
         }
         Some(ok) if ok.name != last.name => lines.push(field(

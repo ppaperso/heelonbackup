@@ -2,7 +2,7 @@
 
 use crate::config::Environment;
 use crate::error::{BackupError, Result};
-use chrono::{DateTime, Local};
+use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -88,9 +88,9 @@ pub struct BackupManifest {
     pub hostname: String,
     pub sources: Vec<String>,
     pub status: BackupStatus,
-    pub started_at: DateTime<Local>,
+    pub started_at: Timestamp,
     #[serde(default)]
-    pub finished_at: Option<DateTime<Local>>,
+    pub finished_at: Option<Timestamp>,
     pub file_count: u64,
     pub total_size: u64,
     #[serde(default)]
@@ -133,8 +133,10 @@ pub fn encode_remote_name(path: &str) -> String {
 }
 
 /// Name of a new backup directory
-pub fn new_backup_name(now: DateTime<Local>) -> String {
-    now.format("%Y%m%d_%H%M%S").to_string()
+pub fn new_backup_name(now: Timestamp) -> String {
+    now.to_zoned_datetime(TimeZone::system())
+        .strftime("%Y%m%d_%H%M%S")
+        .to_string()
 }
 
 /// True for directory names produced by [`new_backup_name`]
@@ -160,7 +162,7 @@ impl BackupManifest {
                 .unwrap_or_default(),
             sources,
             status: BackupStatus::InProgress,
-            started_at: Local::now(),
+            started_at: Timestamp::now(),
             finished_at: None,
             file_count: 0,
             total_size: 0,
@@ -211,7 +213,7 @@ impl BackupManifest {
 
     /// Set the final status from the transfer results
     pub fn finish(&mut self) {
-        self.finished_at = Some(Local::now());
+        self.finished_at = Some(Timestamp::now());
         self.status = match (self.failed_count, self.file_count) {
             (0, _) => BackupStatus::Completed,
             (_, 0) => BackupStatus::Failed,
@@ -221,12 +223,12 @@ impl BackupManifest {
 
     pub fn fail(&mut self, reason: impl Into<String>) {
         self.status = BackupStatus::Failed;
-        self.finished_at = Some(Local::now());
+        self.finished_at = Some(Timestamp::now());
         self.notes = Some(reason.into());
     }
 
     pub fn duration(&self) -> Option<Duration> {
-        (self.finished_at? - self.started_at).to_std().ok()
+        Duration::try_from(self.finished_at? - self.started_at).ok()
     }
 
     /// Average throughput in bytes per second
@@ -415,7 +417,7 @@ mod tests {
 
     #[test]
     fn backup_names() {
-        let name = new_backup_name(Local::now());
+        let name = new_backup_name(Timestamp::now());
         assert!(is_backup_name(&name));
         assert!(!is_backup_name("2024_backup"));
         assert!(!is_backup_name("20241007-143022"));
@@ -468,5 +470,58 @@ mod tests {
 
         history.remove("20260101_120000");
         assert!(history.load_all().is_empty());
+    }
+
+    #[test]
+    fn legacy_manifest_timestamps_preserve_instants_and_duration() {
+        let mut json = serde_json::to_value(BackupManifest::new(
+            "20261025_023000".into(),
+            "b/20261025_023000".into(),
+            "//h/s".into(),
+            vec![],
+        ))
+        .unwrap();
+        json["started_at"] = "2026-10-25T02:30:00.123456789+02:00".into();
+        json["finished_at"] = "2026-10-25T02:30:01.123456789+01:00".into();
+
+        let manifest: BackupManifest = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            manifest.started_at,
+            "2026-10-25T00:30:00.123456789Z"
+                .parse::<Timestamp>()
+                .unwrap()
+        );
+        assert_eq!(manifest.duration(), Some(Duration::from_secs(3601)));
+
+        let written = serde_json::to_value(&manifest).unwrap();
+        assert_eq!(written["started_at"], "2026-10-25T00:30:00.123456789Z");
+        assert_eq!(written["finished_at"], "2026-10-25T01:30:01.123456789Z");
+        let roundtrip: BackupManifest = serde_json::from_value(written).unwrap();
+        assert_eq!(roundtrip.started_at, manifest.started_at);
+        assert_eq!(roundtrip.finished_at, manifest.finished_at);
+
+        let mut reversed = manifest;
+        reversed.finished_at = Some(reversed.started_at - Duration::from_secs(1));
+        assert_eq!(reversed.duration(), None);
+    }
+
+    #[test]
+    fn history_sorts_legacy_offsets_by_instant() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = LocalHistory::at(dir.path().into());
+        let manifest = BackupManifest::new("base".into(), "b/base".into(), "//h/s".into(), vec![]);
+        let mut earlier = serde_json::to_value(&manifest).unwrap();
+        earlier["name"] = "earlier".into();
+        earlier["started_at"] = "2026-10-25T02:45:00+02:00".into();
+        let mut later = earlier.clone();
+        later["name"] = "later".into();
+        later["started_at"] = "2026-10-25T02:15:00+01:00".into();
+        fs::write(dir.path().join("earlier.json"), earlier.to_string()).unwrap();
+        fs::write(dir.path().join("later.json"), later.to_string()).unwrap();
+
+        let loaded = history.load_all();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].name, "later");
+        assert_eq!(loaded[1].name, "earlier");
     }
 }
