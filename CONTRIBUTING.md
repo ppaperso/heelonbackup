@@ -353,6 +353,11 @@ your contribution!
 - Clean up your local branches: `git branch -d <branch>` and
   `git remote prune origin`
 
+For a release, tag the verified `main` commit with a `v`-prefixed version and
+push the tag. CI runs both checks before building the release binary and
+uploading it as a workflow artifact. Publish the GitHub release separately
+after verifying that run.
+
 ## 🎁 Recognition
 
 All meaningful contributions will be recognized:
