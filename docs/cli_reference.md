@@ -470,7 +470,7 @@ heelonbackup config [OPTIONS] [ACTION]
 | `init` | Create default configuration if it doesn't exist (`--force` to replace an existing one) |
 | `edit` | Edit the configuration file with default editor |
 | `path` | Print the path of the configuration file |
-| `check` | Validate the configuration file and resolve the configured sources (they must exist on disk); prints a summary and a final verdict. Exit 0 (`✅`) when valid, 1 with the error otherwise. No network access — use `list` to test the NAS connection |
+| `check` | Validate JSON, recognized fields, values, excludes, ordinary and sealed sources, and the sealing staging directory. Display each sealed source and archive. Exit 0 when valid, 1 on error; no NAS, keyring or file-content check |
 | `show` | Show the current configuration |
 | `sources` | List the configured sources — `✓` found on disk (with the resolved path), `✗` missing (skipped by the backup) — then the exclude patterns. Exit 0 when every source exists, 2 otherwise. No network access |
 

@@ -17,7 +17,7 @@ pub enum ConfigAction {
     Show,
     /// Open the configuration in $VISUAL / $EDITOR, then validate it
     Edit,
-    /// Validate the configuration file and resolve the configured sources (no network access)
+    /// Validate the configuration and ordinary/sealed sources locally (no network or keyring access)
     Check,
     /// List the configured sources (found on disk or missing) and the exclude patterns
     Sources,

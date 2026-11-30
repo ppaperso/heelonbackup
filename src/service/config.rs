@@ -48,25 +48,45 @@ pub fn run(path: &Path, action: Option<Action>) -> Result<Exit> {
 /// Validate the configuration file: parse + validate + exclude patterns + sources exist.
 /// Prints a summary and a final verdict; no network access (use `list` for that).
 fn check(path: &Path) -> Result<Exit> {
-    let config = Config::load(path)?; // parse + validate + environment base_dir check
+    let config = Config::load_for_check(path)?;
     Excludes::new(&config.backup.excludes)?; // exclude patterns must compile
-    let sealed = config
+    if !matches!(
+        config.log_level.as_str(),
+        "error" | "warn" | "info" | "debug" | "trace"
+    ) {
+        return Err(ConfigError::Invalid(
+            "log_level must be error, warn, info, debug or trace".into(),
+        )
+        .into());
+    }
+    let (found, missing) = resolve_sources(&config);
+    let target = SmbTarget::parse(&config.smb.url)?;
+    print_check_summary(path, &config, &target, &found);
+    print_sealed_sources(&config);
+    let sealed = match config
         .sealed
         .as_ref()
         .map(super::seal::Plan::new)
-        .transpose()?;
-    let (found, missing) = resolve_sources(&config);
+        .transpose()
+    {
+        Ok(plan) => plan,
+        Err(error) => {
+            if !missing.is_empty() {
+                print_check_missing(&missing);
+            }
+            return Err(error);
+        }
+    };
     let missing: Vec<_> = missing
         .into_iter()
-        .filter(|source| {
-            sealed
-                .as_ref()
-                .and_then(|plan| plan.pending_source(&expand_tilde(source)))
-                .is_none()
+        .filter(|(source, error)| {
+            error.kind() != std::io::ErrorKind::NotFound
+                || sealed
+                    .as_ref()
+                    .and_then(|plan| plan.pending_source(&expand_tilde(source)))
+                    .is_none()
         })
         .collect();
-    let target = SmbTarget::parse(&config.smb.url)?;
-    print_check_summary(path, &config, &target, &found);
     if missing.is_empty() {
         print_check_ok();
         Ok(Exit::Success)
@@ -142,15 +162,30 @@ pub(crate) fn print_sources(config: &Config, list_excludes: bool) -> bool {
     all_found
 }
 
-/// Resolve the configured backup sources: (existing canonical paths, missing source strings)
-fn resolve_sources(config: &Config) -> (Vec<PathBuf>, Vec<String>) {
+/// Resolve the configured backup sources and retain the reason for failures.
+fn resolve_sources(config: &Config) -> (Vec<PathBuf>, Vec<(String, std::io::Error)>) {
     let mut found = Vec::new();
     let mut missing = Vec::new();
     for source in &config.backup.sources {
         let path = expand_tilde(source);
-        match path.canonicalize() {
+        let resolved = if !path.is_absolute() {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "path must be absolute or start with ~/",
+            ))
+        } else {
+            path.canonicalize().and_then(|path| {
+                let metadata = std::fs::metadata(&path)?;
+                if metadata.is_file() || metadata.is_dir() {
+                    Ok(path)
+                } else {
+                    Err(std::io::Error::other("not a regular file or directory"))
+                }
+            })
+        };
+        match resolved {
             Ok(p) => found.push(p),
-            Err(_) => missing.push(source.clone()),
+            Err(error) => missing.push((source.clone(), error)),
         }
     }
     found.sort();
@@ -315,6 +350,11 @@ fn print_check_summary(path: &Path, config: &Config, target: &SmbTarget, found: 
     );
     ui::say!("  smb.username:  {}", config.smb.username);
     ui::say!(
+        "  smb.keyring:   {}",
+        if config.smb.keyring { "on" } else { "off" }
+    );
+    ui::say!("  smb.timeout:   {}s", config.smb.timeout);
+    ui::say!(
         "  encryption:    {}",
         if config.smb.encrypt { "on" } else { "off" }
     );
@@ -336,6 +376,10 @@ fn print_check_summary(path: &Path, config: &Config, target: &SmbTarget, found: 
     );
     ui::say!("  workers:       {}", config.backup.workers);
     ui::say!(
+        "  verify:        {}",
+        if config.backup.verify { "on" } else { "off" }
+    );
+    ui::say!(
         "  max_file_size: {}",
         if config.backup.max_file_size == 0 {
             "unlimited".to_string()
@@ -354,14 +398,34 @@ fn print_check_summary(path: &Path, config: &Config, target: &SmbTarget, found: 
     ui::say!("  language:      {}", config.language);
 }
 
-fn print_check_ok() {
-    ui::say!("✅ Configuration is valid (no network access was needed).");
+fn print_sealed_sources(config: &Config) {
+    let Some(sealed) = &config.sealed else {
+        ui::say!("  sealed:        none configured (ordinary sources are not sealed)");
+        return;
+    };
+    ui::say!("  sealed:        {} source(s)", sealed.items.len());
+    ui::say!("  staging:       {}", sealed.staging_dir);
+    for item in &sealed.items {
+        let path = expand_tilde(&item.path);
+        match std::fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() || metadata.is_dir() => {
+                ui::say!("    ✓ {} -> {}", item.path, item.archive);
+            }
+            Ok(_) => ui::say!("    ✗ {} (not a regular file or directory)", item.path),
+            Err(error) => ui::say!("    ✗ {} ({error})", item.path),
+        }
+    }
 }
 
-fn print_check_missing(missing: &[String]) {
-    ui::say!("❌ {} configured source(s) do not exist:", missing.len());
-    for m in missing {
-        ui::say!("    • {m}");
+fn print_check_ok() {
+    ui::say!("✅ Configuration is valid (no network access was needed).");
+    ui::say!("   NAS access, keyring secrets and file contents were not checked.");
+}
+
+fn print_check_missing(missing: &[(String, std::io::Error)]) {
+    ui::say!("❌ {} configured source(s) cannot be used:", missing.len());
+    for (source, error) in missing {
+        ui::say!("    • {source}: {error}");
     }
 }
 
@@ -379,10 +443,9 @@ mod tests {
         ];
         let (found, missing) = resolve_sources(&config);
         assert_eq!(found, vec![dir.path().canonicalize().unwrap()]);
-        assert_eq!(
-            missing,
-            vec!["/nonexistent/heelonbackup-source".to_string()]
-        );
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].0, "/nonexistent/heelonbackup-source");
+        assert_eq!(missing[0].1.kind(), std::io::ErrorKind::NotFound);
     }
 
     #[test]

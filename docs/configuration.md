@@ -591,7 +591,11 @@ Opens the configuration file in your default editor.
 heelonbackup config check
 ```
 
-Checks if your configuration file is valid and reports any errors.
+Checks JSON structure, unknown fields, values, exclude patterns, ordinary and
+sealed source paths, and the sealing staging directory. It reports each sealed
+source and archive, including missing sources. It does not connect to the NAS,
+access the keyring or inspect file contents. Unknown fields fail this check;
+other commands currently ignore them.
 
 ### Show Configuration
 

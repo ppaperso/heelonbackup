@@ -531,6 +531,24 @@ mod tests {
     }
 
     #[test]
+    fn config_check_choice_is_visible_in_both_languages() {
+        for lang in [Lang::En, Lang::Fr] {
+            let s = lang.strings();
+            let mut app = App::new(lang);
+            let (tx, _rx) = oneshot::channel();
+            app.dialog = Some(Dialog::new(
+                s.config_prompt.into(),
+                Kind::Select {
+                    items: s.config_options.iter().map(|item| (*item).into()).collect(),
+                    default: 0,
+                },
+                tx,
+            ));
+            assert!(render_at_size(&app, 80, 24).contains(s.config_options[2]));
+        }
+    }
+
+    #[test]
     fn dashboard_shows_header_panels_and_menu_in_both_languages() {
         let mut app = App::new(Lang::En);
         app.nas = Nas::Online {

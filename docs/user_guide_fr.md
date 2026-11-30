@@ -310,7 +310,13 @@ Pour vérifier si votre configuration est valide :
 heelonbackup config check
 ```
 
-Cela validera le fichier de configuration et signalera toute erreur.
+Cette commande vérifie la structure JSON, les champs inconnus, les valeurs, les
+exclusions, les chemins des sources ordinaires et scellées, ainsi que le
+répertoire de préparation des archives. Elle affiche chaque source scellée et
+son archive, ou indique qu'aucune n'est configurée. Elle ne contacte pas le NAS,
+n'accède pas au trousseau et ne vérifie pas le contenu des fichiers : son succès
+ne garantit pas qu'une sauvegarde ou une restauration réussira. Un champ inconnu
+fait échouer ce contrôle, même si les autres commandes l'ignorent actuellement.
 
 Pour voir les sources configurées (✓ trouvée sur le disque, ✗ absente) et les
 motifs d'exclusion :

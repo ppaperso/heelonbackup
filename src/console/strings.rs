@@ -265,7 +265,7 @@ pub(crate) static EN: Strings = Strings {
     config_options: [
         "Show the configuration",
         "Show the sources and exclusions",
-        "Validate the configuration (check)",
+        "Check config and sealed sources",
         "Configuration file path",
         "Edit common settings in the console",
         "Open in $EDITOR",
@@ -409,7 +409,7 @@ pub(crate) static FR: Strings = Strings {
     config_options: [
         "Voir la configuration",
         "Voir les sources et exclusions",
-        "Valider la configuration (check)",
+        "Vérifier config et sources scellées",
         "Chemin du fichier de configuration",
         "Modifier les réglages courants dans la console",
         "Ouvrir dans $EDITOR",

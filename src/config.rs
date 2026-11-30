@@ -449,6 +449,27 @@ fn non_empty(value: Option<String>) -> Option<String> {
     value.filter(|s| !s.is_empty())
 }
 
+fn ignored_field_path(path: &serde_ignored::Path<'_>) -> String {
+    use serde_ignored::Path as FieldPath;
+    match path {
+        FieldPath::Root => String::new(),
+        FieldPath::Some { parent }
+        | FieldPath::NewtypeStruct { parent }
+        | FieldPath::NewtypeVariant { parent } => ignored_field_path(parent),
+        FieldPath::Seq { parent, index } => {
+            format!("{}.{index}", ignored_field_path(parent))
+        }
+        FieldPath::Map { parent, key } => {
+            let prefix = ignored_field_path(parent);
+            if prefix.is_empty() {
+                key.clone()
+            } else {
+                format!("{prefix}.{key}")
+            }
+        }
+    }
+}
+
 impl Config {
     /// Default configuration file path for the current environment
     pub fn default_path() -> PathBuf {
@@ -457,6 +478,15 @@ impl Config {
 
     /// Load and validate the configuration
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        Self::load_inner(path, false)
+    }
+
+    /// Load and validate, rejecting unrecognized fields for an explicit configuration check.
+    pub fn load_for_check(path: &Path) -> Result<Self, ConfigError> {
+        Self::load_inner(path, true)
+    }
+
+    fn load_inner(path: &Path, check_unknown: bool) -> Result<Self, ConfigError> {
         let content = fs::read_to_string(path).map_err(|source| {
             if source.kind() == std::io::ErrorKind::NotFound {
                 ConfigError::NotFound(path.to_path_buf())
@@ -467,11 +497,27 @@ impl Config {
                 }
             }
         })?;
-        let config: Config =
-            serde_json::from_str(&content).map_err(|source| ConfigError::Parse {
-                path: path.to_path_buf(),
-                source,
-            })?;
+        let parse_error = |source| ConfigError::Parse {
+            path: path.to_path_buf(),
+            source,
+        };
+        let mut deserializer = serde_json::Deserializer::from_str(&content);
+        let mut unknown = Vec::new();
+        let config: Config = if check_unknown {
+            serde_ignored::deserialize(&mut deserializer, |field| {
+                unknown.push(ignored_field_path(&field));
+            })
+        } else {
+            Config::deserialize(&mut deserializer)
+        }
+        .map_err(parse_error)?;
+        deserializer.end().map_err(parse_error)?;
+        if !unknown.is_empty() {
+            return Err(ConfigError::Invalid(format!(
+                "unknown configuration field(s): {}",
+                unknown.join(", ")
+            )));
+        }
         config.validate()?;
         Environment::detect().check_base_dir(&config.storage.base_dir)?;
         Ok(config)

@@ -29,6 +29,11 @@ via SMB.
   created automatically before backup (CLI `seal`, console `e`). See
   [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
 
+### Release notes — 0.3.3 (unreleased)
+
+- Check configuration fields and show the status of each sealed source and
+  archive, without accessing the NAS or keyring.
+
 ### Release notes — 0.3.2 (unreleased)
 
 - Edit common NAS, backup and storage settings in the interactive console,

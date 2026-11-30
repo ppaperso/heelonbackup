@@ -305,7 +305,13 @@ To check if your configuration is valid:
 heelonbackup config check
 ```
 
-This will validate the configuration file and report any errors.
+This checks JSON structure, unrecognized fields, configuration values, exclude
+patterns, ordinary and sealed source paths, and the sealing staging directory.
+It lists each sealed source and its archive, or indicates that none is
+configured. It does not connect to the NAS, access the keyring or verify file
+contents; success does not guarantee a backup or restoration will succeed.
+An unknown field makes this check fail, even though other commands currently
+ignore unknown fields.
 
 To see the configured sources (✓ found on disk, ✗ missing) and the exclude
 patterns:
