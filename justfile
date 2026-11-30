@@ -3,6 +3,7 @@
 # Every recipe runs in the development environment: configuration and history in
 # ./.heelonbackup/, backups in a dev_* folder on the NAS (production is never touched)
 export HEELONBACKUP_ENV := "dev"
+export HEELONBACKUP_DEV_ROOT := justfile_directory()
 
 # Default target - build the project
 build:
@@ -122,6 +123,18 @@ nas-test-backup:
 # Verify, restore, and compare the synthetic backup
 nas-test-restore backup:
     bash scripts/nas-test.sh restore {{quote(backup)}}
+
+# Run the complete synthetic backup and restore test
+nas-test-full:
+    bash scripts/nas-test.sh full
+
+# Test the prebuilt release executable placed in tests/restore_folder
+nas-test-release:
+    HEELONBACKUP_NAS_TEST_BINARY={{quote(justfile_directory() / "tests/restore_folder/heelonbackup-release")}} bash scripts/nas-test.sh full
+
+# Test the NAS test workflow without contacting the NAS
+test-nas-script:
+    bash scripts/test-nas-test.sh
 
 # ============================================
 # FULL LAPTOP BACKUP (SYSTEM + /home/Patrick)

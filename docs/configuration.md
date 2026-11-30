@@ -504,6 +504,13 @@ keyring passphrase does not change old archives.
 
 HeelonBackup supports the following environment variables:
 
+### `HEELONBACKUP_DEV_ROOT`
+
+In development mode (`HEELONBACKUP_ENV=dev`), the configuration and history
+are stored under `.heelonbackup/` in this directory. `just` sets it to the
+project directory. If unset, the current working directory is used. It has no
+effect in production mode.
+
 ### `HEELONBACKUP_SMB_PASSWORD`
 
 Provides the SMB password for **non-interactive runs** (scripts, cron) without

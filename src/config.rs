@@ -12,6 +12,9 @@ use std::sync::Mutex;
 /// Environment variable that selects the development environment (`dev`)
 pub const ENV_VAR: &str = "HEELONBACKUP_ENV";
 
+/// Project directory for development configuration and history
+pub const DEV_ROOT_ENV: &str = "HEELONBACKUP_DEV_ROOT";
+
 /// Prefix required for `storage.base_dir` in the development environment
 pub const DEV_BASE_DIR_PREFIX: &str = "dev_";
 
@@ -36,8 +39,10 @@ impl Environment {
     /// Local folder holding the configuration (and, in dev, the history)
     fn config_dir(self) -> PathBuf {
         match self {
-            // Anchored on the project, whatever the current directory
-            Self::Dev => Path::new(env!("CARGO_MANIFEST_DIR")).join(".heelonbackup"),
+            Self::Dev => std::env::var_os(DEV_ROOT_ENV)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".heelonbackup"),
             Self::Prod => dirs::config_dir()
                 .unwrap_or_else(|| PathBuf::from(".config"))
                 .join("heelonbackup"),

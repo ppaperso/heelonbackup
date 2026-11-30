@@ -491,7 +491,8 @@ keeps tests apart from production:
 <!-- markdownlint-enable MD013 -->
 
 A red banner is printed on stderr in development. `.heelonbackup/` is ignored by
-git.
+git. The recipes set `HEELONBACKUP_DEV_ROOT` to the project directory; outside
+`just`, development files default to `.heelonbackup/` in the current directory.
 
 ### Tests
 
