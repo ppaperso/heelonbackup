@@ -6,17 +6,24 @@ For SSH keys and other sensitive backup sources, use
 [sealed sources](docs/configuration.md#sealed-sources) and follow the
 [setup and recovery procedure](docs/user_guide.md#sealing-sensitive-sources).
 The seal passphrase comes from the session keyring or
-`HEELONBACKUP_SEAL_PASSPHRASE`, independently of the SMB password. Keep an offline
-recovery copy; never print keyring lookup output or pass a secret in command arguments.
-Only ciphertext is staged, and failure blocks backup before NAS access.
-Use the console's **Seal sensitive sources → Store/replace recovery passphrase in
-keyring**, or `heelonbackup seal --set-passphrase`, for masked setup without shell
-variables. Replacing the keyring entry does not re-encrypt old archives; retain
-their original passphrase. A seal-passphrase environment override still wins.
+`HEELONBACKUP_SEAL_PASSPHRASE`, independently of the SMB password. Keep an
+offline recovery copy; never print keyring lookup output or pass a secret in
+command arguments. Only ciphertext is staged, and failure blocks backup before
+NAS access. Use the console's **Seal sensitive sources → Store/replace recovery
+passphrase in keyring**, or `heelonbackup seal --set-passphrase`, for masked
+setup without shell variables. Replacing the keyring entry does not re-encrypt
+old archives; retain their original passphrase. A seal-passphrase environment
+override still wins.
 
-HeelonBackup provides multiple ways to configure your SMB connection securely. **Never commit credentials to git.**
+HeelonBackup provides multiple ways to configure your SMB connection securely.
+**Never commit credentials to git.**
 
-**Password resolution order:** in an interactive terminal, the SMB password is asked with a **masked prompt** when the NAS connection starts (never read from the environment, never stored in the shell history). The `HEELONBACKUP_SMB_PASSWORD` environment variable is used **only for non-interactive runs** (scripts, cron, `sudo` without a tty) and only when set and not empty.
+**Password resolution order:** in an interactive terminal, the SMB password is
+asked with a **masked prompt** when the NAS connection starts (never read from
+the environment, never stored in the shell history). The
+`HEELONBACKUP_SMB_PASSWORD` environment variable is used **only for
+non-interactive runs** (scripts, cron, `sudo` without a tty) and only when set
+and not empty.
 
 ---
 
@@ -25,16 +32,19 @@ HeelonBackup provides multiple ways to configure your SMB connection securely. *
 ### Create your `.env` file
 
 1. Copy the example file:
+
    ```bash
    cp .env.example .env
    ```
 
 2. Edit `.env` with your NAS credentials:
+
    ```bash
    nano .env
    ```
 
 3. For your NAS at **192.168.1.100**, add:
+
    ```bash
    HEELONBACKUP_SMB_URL=smb://192.168.1.100/backup
    HEELONBACKUP_SMB_USERNAME=your_username
@@ -44,16 +54,18 @@ HeelonBackup provides multiple ways to configure your SMB connection securely. *
    ```
 
 4. Load the environment variables before running:
+
    ```bash
    # Using bash/zsh
    source .env
    heelonbackup backup
-   
+
    # Or run directly
    env $(cat .env | xargs) heelonbackup backup
    ```
 
-### Security Notes
+### Environment Variable Security Notes
+
 - ✅ `.env` is in `.gitignore` - it will **never** be committed
 - ✅ Environment variables are not logged or displayed
 - ✅ Variables are only available for the current session
@@ -65,12 +77,14 @@ HeelonBackup provides multiple ways to configure your SMB connection securely. *
 If you prefer JSON configuration but want to keep secrets separate:
 
 ### 1. Create a secrets file
+
 ```bash
 mkdir -p ~/.config/heelonbackup
 nano ~/.config/heelonbackup/secrets.json
 ```
 
 ### 2. Add your credentials
+
 ```json
 {
   "smb": {
@@ -84,17 +98,20 @@ nano ~/.config/heelonbackup/secrets.json
 ```
 
 ### 3. Set restrictive permissions
+
 ```bash
 chmod 600 ~/.config/heelonbackup/secrets.json
 ```
 
 ### 4. Use with HeelonBackup
+
 ```bash
 # Load secrets from file and run
 heelonbackup --config ~/.config/heelonbackup/secrets.json backup
 ```
 
-### Security Notes
+### Secrets File Security Notes
+
 - ✅ File permissions set to read/write by owner only
 - ✅ Located in user's home directory (not in project)
 - ⚠️ Still a plain text file - consider environment variables instead
@@ -106,6 +123,7 @@ heelonbackup --config ~/.config/heelonbackup/secrets.json backup
 Keep public configuration in `config.json` and secrets in `.env`:
 
 ### 1. Public configuration (`~/.config/heelonbackup/config.json`)
+
 ```json
 {
   "backup": {
@@ -121,6 +139,7 @@ Keep public configuration in `config.json` and secrets in `.env`:
 ```
 
 ### 2. Secrets in `.env`
+
 ```bash
 HEELONBACKUP_SMB_URL=smb://192.168.1.100/backup
 HEELONBACKUP_SMB_USERNAME=your_username
@@ -129,6 +148,7 @@ HEELONBACKUP_SMB_WORKGROUP=WORKGROUP
 ```
 
 ### 3. Run with both
+
 ```bash
 source .env
 heelonbackup backup
@@ -141,12 +161,14 @@ heelonbackup backup
 ## 🛡️ Security Checklist
 
 ### Before Committing
+
 - [ ] Run `git status` to check for uncommitted files
 - [ ] Ensure `.env` is NOT in the output
 - [ ] Ensure `secrets.json` is NOT in the output
 - [ ] Verify `.gitignore` includes `.env`, `.env.*`, and `secrets.json`
 
 ### File Permissions
+
 ```bash
 # Check permissions
 ls -la ~/.config/heelonbackup/
@@ -157,6 +179,7 @@ chmod 700 ~/.config/heelonbackup/
 ```
 
 ### Never Do
+
 - ❌ Commit `.env` files
 - ❌ Commit `secrets.json` files
 - ❌ Hardcode credentials in source code
@@ -167,6 +190,7 @@ chmod 700 ~/.config/heelonbackup/
 ## 🧪 Testing Your Configuration
 
 ### Test SMB connection manually
+
 ```bash
 # Using smbclient directly
 smbclient //192.168.1.100/backup -U your_username
@@ -176,6 +200,7 @@ PASSWD=your_password smbclient //192.168.1.100/backup -U your_username -c "ls"
 ```
 
 ### Test HeelonBackup connection
+
 ```bash
 # With environment variables
 source .env
@@ -190,16 +215,19 @@ heelonbackup --config ~/.config/heelonbackup/secrets.json config check
 ## 📝 Example: Full Setup for Your NAS (192.168.1.100)
 
 ### Step 1: Create .env file
+
 ```bash
 cp .env.example .env
 ```
 
 ### Step 2: Edit .env
+
 ```bash
 nano .env
 ```
 
 Add:
+
 ```bash
 # NAS at 192.168.1.100
 HEELONBACKUP_SMB_URL=smb://192.168.1.100/backup
@@ -214,6 +242,7 @@ RUST_LOG=heelonbackup=debug
 ```
 
 ### Step 3: Load and test
+
 ```bash
 source .env
 heelonbackup config init
@@ -221,6 +250,7 @@ heelonbackup config check
 ```
 
 ### Step 4: Run your first backup
+
 ```bash
 source .env
 heelonbackup backup --dry-run  # Test without transferring
@@ -234,6 +264,7 @@ heelonbackup backup             # Real backup
 For multiple NAS servers:
 
 ### Option A: Multiple .env files
+
 ```bash
 # For NAS at work
 cp .env.example .env.work
@@ -249,6 +280,7 @@ heelonbackup backup
 ```
 
 ### Option B: Configuration profiles
+
 ```bash
 # Create separate config directories
 mkdir -p ~/.config/heelonbackup/work

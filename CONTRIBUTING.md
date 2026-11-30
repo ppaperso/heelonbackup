@@ -1,13 +1,20 @@
 # Contributing to HeelonBackup
 
-First off, thank you for considering contributing to HeelonBackup! 🎉 It's people like you that make open source such a great community.
+First off, thank you for considering contributing to HeelonBackup! 🎉 It's
+people like you that make open source such a great community.
 
-This document provides guidelines for contributing to HeelonBackup. Following these guidelines helps us maintain a high standard of quality for the project and makes it easier for us to review and merge your contributions.
+This document provides guidelines for contributing to HeelonBackup. Following
+these guidelines helps us maintain a high standard of quality for the project
+and makes it easier for us to review and merge your contributions.
 
 ## 🌐 Languages
 
-- **Code, commits, issues and pull requests are in English only.** This includes commit messages, PR titles and descriptions, code comments (`//`, `///`, `//!`) and issue reports.
-- **User-facing documentation is maintained in both English and French** (`docs/user_guide.md` and `docs/user_guide_fr.md`). Any PR that changes user-visible behavior must update both guides in sync.
+- **Code, commits, issues and pull requests are in English only.** This includes
+  commit messages, PR titles and descriptions, code comments (`//`, `///`,
+  `//!`) and issue reports.
+- **User-facing documentation is maintained in both English and French**
+  (`docs/user_guide.md` and `docs/user_guide_fr.md`). Any PR that changes
+  user-visible behavior must update both guides in sync.
 
 ## 🤝 Ways to Contribute
 
@@ -15,7 +22,8 @@ There are many ways you can contribute to HeelonBackup:
 
 ### 🐛 Reporting Bugs
 
-If you find a bug, please report it! Bug reports help us improve the software for everyone.
+If you find a bug, please report it! Bug reports help us improve the software
+for everyone.
 
 **Before submitting a bug report:**
 
@@ -58,20 +66,29 @@ We welcome pull requests! Here's how to contribute code:
 
 1. **Fork the repository** on GitHub
 2. **Clone your fork** locally:
+
    ```bash
    git clone https://github.com/your-username/heelonbackup.git
    cd heelonbackup
    ```
+
 3. **Create a feature branch**:
+
    ```bash
    git checkout -b feature/your-feature-name
    ```
+
 4. **Set up the development environment**:
+
    ```bash
    cargo build
    cargo test
    ```
-   The justfile provides ready-made recipes that run in a safe development environment (configuration and history under `./.heelonbackup/`, backups in `dev_*` folders on the NAS — production is never touched). Use `just dev` (build + test + clippy + fmt check) before every commit.
+
+   The justfile provides ready-made recipes that run in a safe development
+   environment (configuration and history under `./.heelonbackup/`, backups in
+   `dev_*` folders on the NAS — production is never touched). Use `just dev`
+   (build + test + clippy + fmt check) before every commit.
 
 #### Development Guidelines
 
@@ -82,7 +99,8 @@ We welcome pull requests! Here's how to contribute code:
 
 2. **Commits**:
    - Use clear, descriptive commit messages, **in English**
-   - Follow the [Conventional Commits](https://www.conventionalcommits.org/) convention
+   - Follow the [Conventional Commits](https://www.conventionalcommits.org/)
+     convention
    - Keep commits atomic (one logical change per commit)
    - Reference issue numbers when applicable
 
@@ -96,30 +114,44 @@ We welcome pull requests! Here's how to contribute code:
    - Update documentation for any changes
    - Add doc comments for new public APIs
    - Keep README and other docs up-to-date
-   - Update both the English and French user guides when user-visible behavior changes
+   - Update both the English and French user guides when user-visible behavior
+     changes
 
 #### Dependency Updates
 
 This project is expected to **stay up to date**:
 
-- Check for dependency updates (`cargo outdated`, or the crate pages on crates.io) and apply them, **unless they break the code in a way that cannot be fixed reasonably in the same PR** — in that case, open an issue describing the breaking changes instead.
+- Check for dependency updates (`cargo outdated`, or the crate pages on
+  crates.io) and apply them, **unless they break the code in a way that cannot
+  be fixed reasonably in the same PR** — in that case, open an issue describing
+  the breaking changes instead.
 - **Patch/minor updates**: apply without discussion.
-- **Major updates** (e.g. `dirs 6 → 7`, `sha2 0.10 → 0.11`): read the crate's changelog, adapt the code to the breaking changes, and run the targeted tests of the affected modules (`just test-hasher`, etc.) in addition to the full test suite.
+- **Major updates** (e.g. `dirs 6 → 7`, `sha2 0.10 → 0.11`): read the crate's
+  changelog, adapt the code to the breaking changes, and run the targeted tests
+  of the affected modules (`just test-hasher`, etc.) in addition to the full
+  test suite.
 - Run `cargo audit` and address any known vulnerabilities **as a priority**.
-- `Cargo.lock` is committed and must be updated together with `Cargo.toml`; the MSRV declared in `Cargo.toml` (Rust 1.99) must still hold after updates.
-- Put dependency updates in a dedicated commit (e.g. `chore(deps): bump dirs to 7 and sha2 to 0.11`), never mixed with functional changes.
+- `Cargo.lock` is committed and must be updated together with `Cargo.toml`; the
+  MSRV declared in `Cargo.toml` (Rust 1.99) must still hold after updates.
+- Put dependency updates in a dedicated commit (e.g.
+  `chore(deps): bump dirs to 7 and sha2 to 0.11`), never mixed with functional
+  changes.
 
 #### Pull Request Guidelines
 
-1. **Title**: Use a clear, descriptive title prefixed with `feat:`, `fix:`, `docs:`, `refactor:`, etc., **in English**
+1. **Title**: Use a clear, descriptive title prefixed with `feat:`, `fix:`,
+   `docs:`, `refactor:`, etc., **in English**
 2. **Description**: Include a clear description of what the PR does
 3. **Linked Issues**: Reference any related issues
 4. **Tests**: Ensure all tests pass
 5. **Checks**: Ensure CI passes (format, lint, build, test)
-6. **Dependencies**: If the PR includes a major dependency update, confirm that the crate's changelog was consulted, breaking changes are handled in the code, `Cargo.lock` is updated, and the MSRV still holds
+6. **Dependencies**: If the PR includes a major dependency update, confirm that
+   the crate's changelog was consulted, breaking changes are handled in the
+   code, `Cargo.lock` is updated, and the MSRV still holds
 
 **Example PR title:**
-```
+
+```text
 feat: add support for SMB3 encryption configuration
 fix: handle network timeouts gracefully
 ```
@@ -210,7 +242,7 @@ just verify-deep <backup>      # full SHA-256 verification
 
 ## 🏗️ Project Structure
 
-```
+```text
 src/
 ├── main.rs              # Entry point with panic handling
 ├── lib.rs               # Main library exports
@@ -291,11 +323,13 @@ Before submitting a pull request, make sure:
 - [ ] New tests are added for new functionality
 - [ ] Code is properly formatted (`cargo fmt`)
 - [ ] No clippy warnings (`cargo clippy`)
-- [ ] Documentation is updated (if applicable), including both user guides for user-visible changes
+- [ ] Documentation is updated (if applicable), including both user guides for
+      user-visible changes
 - [ ] Commit messages follow conventions and are in English
 - [ ] PR title is clear and descriptive
 - [ ] PR description explains the changes
-- [ ] Dependencies are up to date, or outdated ones are justified; `cargo audit` is clean
+- [ ] Dependencies are up to date, or outdated ones are justified; `cargo audit`
+      is clean
 
 ## 📋 Review Process
 
@@ -307,13 +341,16 @@ Once you submit a pull request:
 4. **Approval**: At least one maintainer must approve the PR
 5. **Merge**: Once approved and all checks pass, your PR will be merged
 
-We strive to provide constructive feedback and guide you through the process. Don't be discouraged by requests for changes - they're meant to help improve your contribution!
+We strive to provide constructive feedback and guide you through the process.
+Don't be discouraged by requests for changes - they're meant to help improve
+your contribution!
 
 ## 🧹 After Your PR Is Merged
 
 - Check that CI still passes on `main`
 - Update the release notes / changelog if your change is user-visible
-- Clean up your local branches: `git branch -d <branch>` and `git remote prune origin`
+- Clean up your local branches: `git branch -d <branch>` and
+  `git remote prune origin`
 
 ## 🎁 Recognition
 
@@ -335,11 +372,14 @@ If you have questions about contributing:
 
 ## 📜 License
 
-By contributing to HeelonBackup, you agree that your contributions will be licensed under the same license as the project (Apache 2.0).
+By contributing to HeelonBackup, you agree that your contributions will be
+licensed under the same license as the project (Apache 2.0).
 
-## 🙏 Thank You!
+## 🙏 Thank You
 
-Your contributions help make HeelonBackup better for everyone. Whether it's a bug report, feature request, code contribution, or documentation improvement, we appreciate your time and effort!
+Your contributions help make HeelonBackup better for everyone. Whether it's a
+bug report, feature request, code contribution, or documentation improvement, we
+appreciate your time and effort!
 
 Happy coding! 🚀
 

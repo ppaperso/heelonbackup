@@ -1,21 +1,24 @@
 # HeelonBackup User Guide
 
-> **Note**: This is the English version of the user guide. For the French version, see [user_guide_fr.md](user_guide_fr.md).
+> **Note**: This is the English version of the user guide. For the French
+> version, see [user_guide_fr.md](user_guide_fr.md).
 
 ## Table of Contents
 
 1. [Introduction](#-introduction)
 2. [Installation](#-installation)
-3. [Configuration](#-configuration)
+3. [Configuration](#️-configuration)
 4. [Basic Usage](#-basic-usage)
 5. [Interactive Mode](#️-interactive-mode)
 6. [Advanced Features](#-advanced-features)
 7. [Troubleshooting](#-troubleshooting)
-8. [Security Considerations](#-security-considerations)
+8. [Security Considerations](#️-security-considerations)
 
 ## 📖 Introduction
 
-HeelonBackup is a command-line backup tool designed for Linux users who want to reliably back up their data to a Synology NAS (or any SMB-compatible storage) via the SMB protocol.
+HeelonBackup is a command-line backup tool designed for Linux users who want to
+reliably back up their data to a Synology NAS (or any SMB-compatible storage)
+via the SMB protocol.
 
 ### Key Features
 
@@ -45,17 +48,20 @@ Before installing HeelonBackup, ensure you have the following:
 
 ### Install Prerequisites
 
-#### On Fedora/RHEL/CentOS:
+#### On Fedora/RHEL/CentOS
+
 ```bash
 sudo dnf install samba-client rust cargo git
 ```
 
-#### On Debian/Ubuntu:
+#### On Debian/Ubuntu
+
 ```bash
 sudo apt-get install smbclient rust cargo git
 ```
 
-#### On Arch Linux:
+#### On Arch Linux
+
 ```bash
 sudo pacman -S smbclient rust git
 ```
@@ -89,7 +95,7 @@ cargo install --git https://github.com/heelon/heelonbackup.git
 
 1. Download the latest release binary from GitHub
 2. Make it executable: `chmod +x heelonbackup`
-3. Place it in your PATH (e.g., `/usr/local/bin/`) 
+3. Place it in your PATH (e.g., `/usr/local/bin/`)
 
 ### Verify Installation
 
@@ -103,7 +109,8 @@ This should display the help message with all available commands.
 
 ### Quick Configuration
 
-The easiest way to get started is to let HeelonBackup create a default configuration:
+The easiest way to get started is to let HeelonBackup create a default
+configuration:
 
 ```bash
 heelonbackup config init
@@ -115,11 +122,12 @@ This creates a configuration file at `~/.config/heelonbackup/config.json`.
 
 By default, HeelonBackup looks for its configuration file at:
 
-```
+```text
 ~/.config/heelonbackup/config.json
 ```
 
-You can specify a different configuration file using the `--config` or `-c` option:
+You can specify a different configuration file using the `--config` or `-c`
+option:
 
 ```bash
 heelonbackup --config /path/to/custom/config.json backup
@@ -131,8 +139,10 @@ Here's a detailed explanation of all configuration options:
 
 #### SMB Configuration (`smb`)
 
+<!-- markdownlint-disable MD013 -->
+
 | Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
+| --- | --- | --- | --- | --- |
 | `url` | string | Yes | - | SMB share URL (e.g., `smb://192.168.1.100/backup`) |
 | `username` | string | Yes | - | Username for SMB authentication |
 | `password` | string | No | null | Password (optional, prefer environment variable) |
@@ -140,7 +150,10 @@ Here's a detailed explanation of all configuration options:
 | `timeout` | integer | No | 30 | Connection timeout in seconds |
 | `encrypt` | boolean | No | true | Require SMB3 encryption |
 
+<!-- markdownlint-enable MD013 -->
+
 **Example:**
+
 ```json
 "smb": {
   "url": "smb://192.168.1.100/backup",
@@ -153,14 +166,19 @@ Here's a detailed explanation of all configuration options:
 
 #### Backup Configuration (`backup`)
 
+<!-- markdownlint-disable MD013 -->
+
 | Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
+| --- | --- | --- | --- | --- |
 | `sources` | array | No | ["/home"] | Directories to back up |
 | `excludes` | array | No | [] | Patterns to exclude (glob syntax) |
 | `max_file_size` | integer | No | 0 | Maximum file size in bytes (0 = unlimited) |
 | `workers` | integer | No | CPU count | Number of parallel workers |
 
+<!-- markdownlint-enable MD013 -->
+
 **Example:**
+
 ```json
 "backup": {
   "sources": ["/home/user/Documents", "/home/user/Pictures"],
@@ -172,12 +190,17 @@ Here's a detailed explanation of all configuration options:
 
 #### Storage Configuration (`storage`)
 
+<!-- markdownlint-disable MD013 -->
+
 | Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
+| --- | --- | --- | --- | --- |
 | `base_dir` | string | No | "heelonbackup" | Base directory on the NAS for backups |
 | `retention` | integer | No | 5 | Number of backups to keep |
 
+<!-- markdownlint-enable MD013 -->
+
 **Example:**
+
 ```json
 "storage": {
   "base_dir": "my_backups",
@@ -187,10 +210,14 @@ Here's a detailed explanation of all configuration options:
 
 #### General Options
 
+<!-- markdownlint-disable MD013 -->
+
 | Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
+| --- | --- | --- | --- | --- |
 | `log_level` | string | No | "warn" | Log level for diagnostics (error, warn, info, debug, trace) |
 | `language` | string | No | "en" | Language of the interactive console: "en" or "fr" (set from the « Langue / Language » menu entry) |
+
+<!-- markdownlint-enable MD013 -->
 
 ### Environment Variables
 
@@ -198,20 +225,25 @@ HeelonBackup supports the following environment variables:
 
 #### `HEELONBACKUP_SMB_PASSWORD`
 
-In an **interactive terminal**, the SMB password is asked with a **masked prompt** when the NAS connection starts (the interactive console asks it once per session, in memory only) — it is never read from the environment, never stored in the shell history, and never displayed:
+In an **interactive terminal**, the SMB password is asked with a **masked
+prompt** when the NAS connection starts (the interactive console asks it once
+per session, in memory only) — it is never read from the environment, never
+stored in the shell history, and never displayed:
 
 ```bash
 heelonbackup backup   # asks "SMB password for user@nas: " (hidden input)
 ```
 
-For **non-interactive runs only** (scripts, cron, `sudo` without a tty), provide the password via the environment variable:
+For **non-interactive runs only** (scripts, cron, `sudo` without a tty), provide
+the password via the environment variable:
 
 ```bash
 # Non-interactive run (script/cron) with the password from the environment
 HEELONBACKUP_SMB_PASSWORD="your_secure_password" heelonbackup backup
 ```
 
-This is the **recommended** way to provide the password, as it's more secure than storing it in a configuration file.
+This is the **recommended** way to provide the password, as it's more secure
+than storing it in a configuration file.
 
 #### `RUST_LOG`
 
@@ -272,7 +304,8 @@ heelonbackup config check
 
 This will validate the configuration file and report any errors.
 
-To see the configured sources (✓ found on disk, ✗ missing) and the exclude patterns:
+To see the configured sources (✓ found on disk, ✗ missing) and the exclude
+patterns:
 
 ```bash
 heelonbackup config sources
@@ -289,6 +322,7 @@ heelonbackup backup
 ```
 
 This will:
+
 1. Scan all files in your configured source directories
 2. Exclude files matching your exclusion patterns
 3. Transfer files to your NAS via SMB
@@ -299,30 +333,32 @@ This will:
 
 SMB3 encrypts transport, not files stored on the NAS. Configure
 [sealed sources](configuration.md#sealed-sources) to protect SSH keys at rest.
-Remove `~/.ssh` from ordinary sources; a parent source can remain, because sealed
-paths are automatically excluded from plaintext scans. No executable `age` is
-needed for sealing: its encryption library is integrated.
+Remove `~/.ssh` from ordinary sources; a parent source can remain, because
+sealed paths are automatically excluded from plaintext scans. No executable
+`age` is needed for sealing: its encryption library is integrated.
 
 **Everything can be done from the console**, without preparation commands:
 
-1. **Seal sensitive sources (`e`) → Add/update a sealed source**: select `~/.ssh`,
-   `ssh.tar.gz.age` and the suggested staging directory. A plan is shown before
-   confirmation of the configuration save; other sources are preserved.
-   Repeat to add other sensitive items.
+1. **Seal sensitive sources (`e`) → Add/update a sealed source**: select
+   `~/.ssh`, `ssh.tar.gz.age` and the suggested staging directory. A plan is
+   shown before confirmation of the configuration save; other sources are
+   preserved. Repeat to add other sensitive items.
 2. **`e` → Store/replace recovery passphrase in keyring**: confirm the warning,
-   then enter the masked passphrase twice. It is never saved in JSON. The session
-   keyring must be unlocked. Keep an offline copy: replacing the secret does not
-   re-encrypt old archives, which still need their old passphrase. A configured
-   `HEELONBACKUP_SEAL_PASSPHRASE` environment override remains higher priority.
-3. **`e` → Back up sealed archives only**: mandatory dry-run, explicit confirmation
-   that NAS deletion has finished, then masked SMB authentication. Archives are
-   refreshed automatically before transfer. This is a partial backup and never
-   triggers full-backup retention. The same choice is available under **Start a backup**.
+   then enter the masked passphrase twice. It is never saved in JSON. The
+   session keyring must be unlocked. Keep an offline copy: replacing the secret
+   does not re-encrypt old archives, which still need their old passphrase. A
+   configured `HEELONBACKUP_SEAL_PASSPHRASE` environment override remains higher
+   priority.
+3. **`e` → Back up sealed archives only**: mandatory dry-run, explicit
+   confirmation that NAS deletion has finished, then masked SMB authentication.
+   Archives are refreshed automatically before transfer. This is a partial
+   backup and never triggers full-backup retention. The same choice is available
+   under **Start a backup**.
 
-To forget summaries of backups already deleted from the NAS:
-**Status / history (`s`) → Clear local history** lists the files and asks for
-confirmation (No by default). Only summaries from the current environment are
-removed; configuration, source files, symlinks, directories and NAS backups are
+To forget summaries of backups already deleted from the NAS: **Status / history
+(`s`) → Clear local history** lists the files and asks for confirmation (No by
+default). Only summaries from the current environment are removed;
+configuration, source files, symlinks, directories and NAS backups are
 preserved. The dashboard reloads history after the operation. No NAS connection
 is required.
 
@@ -332,27 +368,31 @@ or putting it in process arguments:
 
 ```bash
 read -r -s -p 'Seal passphrase: ' seal_passphrase; printf '\n'
-printf '%s' "$seal_passphrase" | secret-tool store --label="heelonbackup seal" heelonbackup seal
+printf '%s' "$seal_passphrase" | \
+  secret-tool store --label="heelonbackup seal" heelonbackup seal
 unset seal_passphrase
 heelonbackup seal --dry-run
 heelonbackup seal
 ```
 
-Keep the passphrase separately in an offline password manager/recovery kit.
-Do not verify it by printing `secret-tool lookup` output. Cron may lack an unlocked
-keyring or session bus; unlock the keyring through your desktop session, or use a
-trusted provider for `HEELONBACKUP_SEAL_PASSPHRASE`. `secret-tool` has no `unlock`
-subcommand. Lookup failure or timeout blocks backup, never falls back to plaintext.
+Keep the passphrase separately in an offline password manager/recovery kit. Do
+not verify it by printing `secret-tool lookup` output. Cron may lack an unlocked
+keyring or session bus; unlock the keyring through your desktop session, or use
+a trusted provider for `HEELONBACKUP_SEAL_PASSPHRASE`. `secret-tool` has no
+`unlock` subcommand. Lookup failure or timeout blocks backup, never falls back
+to plaintext.
 
 Each real backup refreshes all encrypted archives automatically. Staging is
-created with mode 0700, archives with 0600; full backups include them automatically
-without adding staging as a source. Dry-runs do not read the keyring or write
-archives, and cannot estimate the new archive sizes. Partial runs include archives
-only when their selected paths overlap sensitive sources or staging.
+created with mode 0700, archives with 0600; full backups include them
+automatically without adding staging as a source. Dry-runs do not read the
+keyring or write archives, and cannot estimate the new archive sizes. Partial
+runs include archives only when their selected paths overlap sensitive sources
+or staging.
 
-To recover, restore the encrypted file normally, then install `age` (or compatible
-`rage`) on the recovery machine. In a **new private recovery directory**, decrypt
-completely before extracting; do not pipe unauthenticated partial output into tar:
+To recover, restore the encrypted file normally, then install `age` (or
+compatible `rage`) on the recovery machine. In a **new private recovery
+directory**, decrypt completely before extracting; do not pipe unauthenticated
+partial output into tar:
 
 ```bash
 heelonbackup restore BACKUP --target /tmp/restore \
@@ -365,10 +405,10 @@ age -d -o /tmp/ssh-recovery/ssh.tar.gz \
   tar xzf /tmp/ssh-recovery/ssh.tar.gz -C /tmp/ssh-recovery
 ```
 
-Inspect the recovered `.ssh` before copying it home; remove the plaintext recovery
-archive when finished. **Old NAS backups containing plaintext keys are not changed.**
-Remove those copies (including snapshots/recycle bins) and rotate exposed private
-keys if the NAS or its accounts may have been compromised.
+Inspect the recovered `.ssh` before copying it home; remove the plaintext
+recovery archive when finished. **Old NAS backups containing plaintext keys are
+not changed.** Remove those copies (including snapshots/recycle bins) and rotate
+exposed private keys if the NAS or its accounts may have been compromised.
 
 ### Finding Old Private Keys on a Mounted Share
 
@@ -394,16 +434,17 @@ target separately. An inventory with no files returns **2** and reports an
 incomplete search, even when the local directory exists.
 
 `NOM_SUSPECT` identifies a suspicious name, not evidence of a leak. `CLE_PRIVEE`
-identifies a private-key marker (OpenSSH, PEM, PuTTY), not necessarily a key owned
-by your account. Paths are JSON-escaped to handle spaces/newlines safely without
-injecting terminal commands.
+identifies a private-key marker (OpenSSH, PEM, PuTTY), not necessarily a key
+owned by your account. Paths are JSON-escaped to handle spaces/newlines safely
+without injecting terminal commands.
 
 Exit codes: **0** no markers in examined files, **1** markers found, **2**
 incomplete search/error, **130** interrupted. The default size limit is 10 MiB,
 inclusive; larger files make the search incomplete. `MAX_BYTES=0` removes this
-limit. Errors are reported explicitly. Archives are not decompressed and encrypted
-files are not decrypted; check recycle bins, snapshots and other shares separately.
-Even a result with no markers cannot guarantee that no copies remain.
+limit. Errors are reported explicitly. Archives are not decompressed and
+encrypted files are not decrypted; check recycle bins, snapshots and other
+shares separately. Even a result with no markers cannot guarantee that no copies
+remain.
 
 ### Monitoring Progress
 
@@ -415,7 +456,8 @@ During the backup, you'll see:
 - Transfer speed
 
 Example output:
-```
+
+```text
 Scanning /home/user... ✓
 Found 12,487 files to back up (45.67 GB)
 Transferring files... [==========>          ] 1248/12487 4.56 GB/s ETA 2m 30s
@@ -430,6 +472,7 @@ heelonbackup status
 ```
 
 This displays:
+
 - Backup name (timestamp)
 - Start and finish times
 - Number of files backed up
@@ -494,11 +537,17 @@ heelonbackup restore 20261007_143022 --target /home/user/restored \
 heelonbackup restore 20261007_143022 --target /home/user/restored --overwrite --list
 ```
 
-Replace `20261007_143022` with your backup name (timestamp). Without `--target`, files are restored to their original absolute locations. In the interactive console (`heelonbackup` without subcommand), a dry run is always shown first and an explicit confirmation is required before any write.
+Replace `20261007_143022` with your backup name (timestamp). Without `--target`,
+files are restored to their original absolute locations. In the interactive
+console (`heelonbackup` without subcommand), a dry run is always shown first and
+an explicit confirmation is required before any write.
 
 ## 🖥️ Interactive Mode
 
-Running `heelonbackup` **without a subcommand** opens the interactive console, a full-screen dashboard:
+Running `heelonbackup` **without a subcommand** opens the interactive console, a
+full-screen dashboard:
+
+<!-- markdownlint-disable MD013 -->
 
 ```text
  HeelonBackup v0.1.0   PROD                                     2026-11-06 14:32:05    EN | FR
@@ -523,31 +572,69 @@ Running `heelonbackup` **without a subcommand** opens the interactive console, a
  Ctrl-C interrupt · Tab switch panel
 ```
 
-- **Header**: version, environment (`DEV` in red when `HEELONBACKUP_ENV=dev`, `PROD` otherwise), live date and time, active language.
-- **NAS panel**: `ONLINE` / `OFFLINE` with the response time, checked in the background every 15 seconds and after each operation (a TCP connection to the SMB port: no password needed, same check as `heelonbackup ping`), plus the share, folder, sources, retention and encryption from the configuration.
-- **Last backup panel**: status, date and age, size, file count and duration of the last backup made from this computer; the last successful one if it differs, and a warning when it is more than 7 days old.
-- **Terminal pane**: the output of the running operation, with timestamps, and its live progress (percentage, sizes, rate, ETA).
-- **Actions**: choose with `↑` `↓` + `Enter`, or press the shortcut letter shown in front of each entry.
-- **Focus**: the arrow keys act on the panel with the thick cyan border. `Tab` (or `→` / `←`) moves between Actions and Terminal. In the terminal, `↑` `↓` scroll line by line, `PgUp` / `PgDn` by page, `Home` / `End` go to the top / bottom, and `Esc` goes back to the menu; the shortcut letters keep working. When an operation's output does not fit (e.g. the configuration), the terminal takes the focus and shows it from its first line.
+<!-- markdownlint-enable MD013 -->
+
+- **Header**: version, environment (`DEV` in red when `HEELONBACKUP_ENV=dev`,
+  `PROD` otherwise), live date and time, active language.
+- **NAS panel**: `ONLINE` / `OFFLINE` with the response time, checked in the
+  background every 15 seconds and after each operation (a TCP connection to the
+  SMB port: no password needed, same check as `heelonbackup ping`), plus the
+  share, folder, sources, retention and encryption from the configuration.
+- **Last backup panel**: status, date and age, size, file count and duration of
+  the last backup made from this computer; the last successful one if it
+  differs, and a warning when it is more than 7 days old.
+- **Terminal pane**: the output of the running operation, with timestamps, and
+  its live progress (percentage, sizes, rate, ETA).
+- **Actions**: choose with `↑` `↓` + `Enter`, or press the shortcut letter shown
+  in front of each entry.
+- **Focus**: the arrow keys act on the panel with the thick cyan border. `Tab`
+  (or `→` / `←`) moves between Actions and Terminal. In the terminal, `↑` `↓`
+  scroll line by line, `PgUp` / `PgDn` by page, `Home` / `End` go to the top /
+  bottom, and `Esc` goes back to the menu; the shortcut letters keep working.
+  When an operation's output does not fit (e.g. the configuration), the terminal
+  takes the focus and shows it from its first line.
 
 Actions:
 
-- **Start a backup**: the configured sources are listed first (✓ found, ✗ missing, plus the number of exclude patterns), then you choose between them (full backup, applies retention) and specific files/folders (partial backup, never triggers retention); a **dry run is always proposed first**, and a real transfer only starts after an explicit confirmation.
-- **Status / history**: summary, detailed view, full history, or confirmed cleanup of local summaries only.
-- **Backups on the NAS**: every backup stored on the NAS (same output as `heelonbackup list`).
-- **Verify a backup**: pick a backup on the NAS (or the latest usable one), with optional deep SHA-256 verification.
-- **Restore**: pick a backup, a target folder (empty = original locations) and optional path filters; a dry run is always run first.
-- **Seal sensitive sources** (`e`): local archive creation, sealed-only backup (mandatory dry-run), adding/updating a source, or masked keyring passphrase storage. Writes/transfers require confirmation.
-- **Configuration**: show, sources/exclusions, check, path, external editor, or guided sealed-source configuration.
-- **Langue / Language** (`L`): switch the console between English and French; the choice is saved in the configuration file (`"language": "en"` or `"fr"`, default `"en"`). The operation output in the terminal pane stays in English, like the CLI.
+- **Start a backup**: the configured sources are listed first (✓ found, ✗
+  missing, plus the number of exclude patterns), then you choose between them
+  (full backup, applies retention) and specific files/folders (partial backup,
+  never triggers retention); a **dry run is always proposed first**, and a real
+  transfer only starts after an explicit confirmation.
+- **Status / history**: summary, detailed view, full history, or confirmed
+  cleanup of local summaries only.
+- **Backups on the NAS**: every backup stored on the NAS (same output as
+  `heelonbackup list`).
+- **Verify a backup**: pick a backup on the NAS (or the latest usable one), with
+  optional deep SHA-256 verification.
+- **Restore**: pick a backup, a target folder (empty = original locations) and
+  optional path filters; a dry run is always run first.
+- **Seal sensitive sources** (`e`): local archive creation, sealed-only backup
+  (mandatory dry-run), adding/updating a source, or masked keyring passphrase
+  storage. Writes/transfers require confirmation.
+- **Configuration**: show, sources/exclusions, check, path, external editor, or
+  guided sealed-source configuration.
+- **Langue / Language** (`L`): switch the console between English and French;
+  the choice is saved in the configuration file (`"language": "en"` or `"fr"`,
+  default `"en"`). The operation output in the terminal pane stays in English,
+  like the CLI.
 
-Every flow uses the same engine as the CLI commands, so the output in the terminal pane is identical to the CLI output. The SMB password is asked **once per console session** in a masked dialog (never displayed), kept in memory only and forgotten when the console closes or when the NAS rejects it; `HEELONBACKUP_SMB_PASSWORD` is only used for non-interactive runs. In a dialog, `Esc` / `Ctrl-C` cancel and go back. While an operation runs, `Ctrl-C` interrupts it and the dashboard stays open; otherwise `q`, `Esc` or `Ctrl-C` quit (exit code 0). Without a terminal, the console refuses to start (exit code 1). Passing any subcommand keeps the classic CLI behavior.
+Every flow uses the same engine as the CLI commands, so the output in the
+terminal pane is identical to the CLI output. The SMB password is asked **once
+per console session** in a masked dialog (never displayed), kept in memory only
+and forgotten when the console closes or when the NAS rejects it;
+`HEELONBACKUP_SMB_PASSWORD` is only used for non-interactive runs. In a dialog,
+`Esc` / `Ctrl-C` cancel and go back. While an operation runs, `Ctrl-C`
+interrupts it and the dashboard stays open; otherwise `q`, `Esc` or `Ctrl-C`
+quit (exit code 0). Without a terminal, the console refuses to start (exit code
+1). Passing any subcommand keeps the classic CLI behavior.
 
 ## 🚀 Advanced Features
 
 ### Backup Specific Paths
 
-You can back up specific directories or files that are not in your configuration:
+You can back up specific directories or files that are not in your
+configuration:
 
 ```bash
 heelonbackup backup /home/user/Documents /home/user/Pictures/Vacation
@@ -570,6 +657,7 @@ heelonbackup backup --dry-run
 ```
 
 This is useful for:
+
 - Testing your configuration
 - Checking what files will be included
 - Estimating backup size and time
@@ -578,17 +666,20 @@ This is useful for:
 
 Generate shell completions for easier command-line usage:
 
-#### Bash:
+#### Bash
+
 ```bash
 heelonbackup completions bash > ~/.local/share/bash-completion/completions/heelonbackup
 ```
 
-#### Zsh:
+#### Zsh
+
 ```bash
 heelonbackup completions zsh > ~/.local/share/zsh/site-functions/_heelonbackup
 ```
 
-#### Fish:
+#### Fish
+
 ```bash
 heelonbackup completions fish > ~/.config/fish/completions/heelonbackup.fish
 ```
@@ -628,11 +719,13 @@ heelonbackup config show
 #### 1. smbclient not installed
 
 **Error:**
-```
+
+```text
 error: smbclient is not installed
 ```
 
 **Solution:**
+
 ```bash
 # Fedora/RHEL
 sudo dnf install samba-client
@@ -647,11 +740,13 @@ sudo pacman -S smbclient
 #### 2. Cannot reach the NAS
 
 **Error:**
-```
+
+```text
 error: cannot reach the NAS: connection failed
 ```
 
 **Solution:**
+
 - Verify the NAS is powered on and connected to the network
 - Check that the SMB service is running on the NAS
 - Verify the IP address or hostname in your configuration
@@ -664,14 +759,17 @@ smbclient //nas-ip/share -U your_username
 #### 3. Authentication Failed
 
 **Error:**
-```
+
+```text
 error: SMB authentication failed: session setup failed
 ```
 
 **Solution:**
+
 - Verify your username and password
 - Check if the user has access to the share
-- In a terminal the password is asked masked at launch; for scripts/cron, use the environment variable:
+- In a terminal the password is asked masked at launch; for scripts/cron, use
+  the environment variable:
 
 ```bash
 export HEELONBACKUP_SMB_PASSWORD="your_password"   # non-interactive runs only
@@ -683,11 +781,13 @@ heelonbackup backup
 #### 4. Access Denied
 
 **Error:**
-```
+
+```text
 error: SMB operation failed: NT_STATUS_ACCESS_DENIED
 ```
 
 **Solution:**
+
 - Check that the user has write permissions on the SMB share
 - Verify the share permissions on your Synology NAS
 - Ensure the user has the correct access rights
@@ -695,11 +795,13 @@ error: SMB operation failed: NT_STATUS_ACCESS_DENIED
 #### 5. Configuration File Not Found
 
 **Error:**
-```
+
+```text
 error: configuration file not found at ~/.config/heelonbackup/config.json
 ```
 
 **Solution:**
+
 ```bash
 # Initialize configuration
 heelonbackup config init
@@ -711,11 +813,13 @@ heelonbackup --config /path/to/config.json backup
 #### 6. File Already Exists
 
 **Error:**
-```
+
+```text
 error: SMB operation failed: NT_STATUS_OBJECT_NAME_COLLISION
 ```
 
 **Solution:**
+
 - This is usually harmless and means the file already exists on the NAS
 - HeelonBackup should handle this automatically
 - If it persists, check for duplicate files in your backup sources
@@ -723,11 +827,13 @@ error: SMB operation failed: NT_STATUS_OBJECT_NAME_COLLISION
 #### 7. Insufficient Space on NAS
 
 **Error:**
-```
+
+```text
 error: SMB operation failed: NT_STATUS_DISK_FULL
 ```
 
 **Solution:**
+
 - Free up space on your NAS
 - Check if the retention policy is working correctly
 - Manually delete old backups if needed
@@ -742,6 +848,7 @@ heelonbackup backup
 ```
 
 This will output detailed information about:
+
 - Configuration loading
 - File scanning
 - SMB connection
@@ -767,13 +874,16 @@ smbclient //nas-ip/share -U your_username -c "ls"
 
 ### Password Security
 
-**Best Practice**: in a terminal, the SMB password is asked with a masked prompt — it is never stored on disk nor in the shell history. For non-interactive runs (scripts, cron), use the environment variable, never a hardcoded password:
+**Best Practice**: in a terminal, the SMB password is asked with a masked prompt
+— it is never stored on disk nor in the shell history. For non-interactive runs
+(scripts, cron), use the environment variable, never a hardcoded password:
 
 ```bash
 export HEELONBACKUP_SMB_PASSWORD="your_password"   # non-interactive runs only
 ```
 
-The password is passed to `smbclient` only through its `PASSWD` environment variable: never on a command line, never in logs or error messages.
+The password is passed to `smbclient` only through its `PASSWD` environment
+variable: never on a command line, never in logs or error messages.
 
 ### Encryption
 
@@ -816,6 +926,7 @@ HeelonBackup uses SHA-256 checksums to ensure data integrity:
 ### Optimizing Backup Speed
 
 1. **Increase Workers**: More parallel workers can improve transfer speed:
+
    ```json
    "backup": {
      "workers": 8
@@ -826,11 +937,13 @@ HeelonBackup uses SHA-256 checksums to ensure data integrity:
 
 3. **Schedule During Off-Peak**: Run backups when network usage is low
 
-4. **Exclude Large Temporary Files**: Use `max_file_size` to skip very large files that change often
+4. **Exclude Large Temporary Files**: Use `max_file_size` to skip very large
+   files that change often
 
 ### Reducing Backup Size
 
 1. **Add Exclusion Patterns**: Exclude directories you don't need:
+
    ```json
    "backup": {
      "excludes": ["*.cache*", "*.thumbnails*", "node_modules", ".git"]
@@ -838,6 +951,7 @@ HeelonBackup uses SHA-256 checksums to ensure data integrity:
    ```
 
 2. **Use max_file_size**: Skip files larger than a certain size:
+
    ```json
    "backup": {
      "max_file_size": 1073741824  // 1 GB
@@ -872,4 +986,5 @@ If you encounter issues or have questions:
 - [CLI Reference](cli_reference.md) - Complete command-line reference
 - [Configuration Reference](configuration.md) - Detailed configuration options
 - [Contributing Guide](../CONTRIBUTING.md) - How to contribute to the project
-- [Security Policy](../SECURITY.md) - Security policies and vulnerability reporting
+- [Security Policy](../SECURITY.md) - Security policies and vulnerability
+  reporting

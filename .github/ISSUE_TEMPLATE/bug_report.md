@@ -7,26 +7,34 @@ assignees: ''
 
 ---
 
-**Describe the bug**
+## Describe the bug
+
 A clear and concise description of what the bug is.
 
-**To Reproduce**
+## To Reproduce
+
 Steps to reproduce the behavior:
+
 1. Run command '...'
 2. With configuration '...'
 3. See error '...'
 
-**Expected behavior**
+## Expected behavior
+
 A clear description of what you expected to happen.
 
-**Actual behavior**
+## Actual behavior
+
 What actually happened.
 
-**Screenshots or Logs**
+## Screenshots or Logs
+
 If applicable, add screenshots or log output to help explain your problem.
 
-**Environment**
+## Environment
+
 Please complete the following information:
+
 - OS: [e.g., Fedora 44]
 - OS Version: [e.g., 6.8.12]
 - Rust Version: [e.g., 1.99.1]
@@ -34,8 +42,11 @@ Please complete the following information:
 - NAS Model: [e.g., Synology DS224+]
 - SMB Version: [e.g., SMB3]
 
-**Configuration**
-If relevant, share your configuration (remove any sensitive information like passwords):
+## Configuration
+
+If relevant, share your configuration (remove any sensitive information like
+passwords):
+
 ```json
 {
   "smb": {
@@ -47,5 +58,6 @@ If relevant, share your configuration (remove any sensitive information like pas
 }
 ```
 
-**Additional context**
+## Additional context
+
 Add any other context about the problem here.

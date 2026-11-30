@@ -2,17 +2,20 @@
 
 ## Supported Versions
 
-This security policy applies to all versions of HeelonBackup that are currently supported. We recommend always using the latest stable version for the best security.
+This security policy applies to all versions of HeelonBackup that are currently
+supported. We recommend always using the latest stable version for the best
+security.
 
 | Version | Supported | Maintenance Status |
-|---------|----------|-------------------|
-| 0.2.x   | ✅ Yes   | Active development |
-| 0.1.x   | ✅ Yes   | Maintenance mode |
-| < 0.1.0 | ❌ No    | Not maintained |
+| --- | --- | --- |
+| 0.2.x | ✅ Yes | Active development |
+| 0.1.x | ✅ Yes | Maintenance mode |
+| < 0.1.0 | ❌ No | Not maintained |
 
 ## Reporting a Vulnerability
 
-We take security seriously. If you discover any security vulnerability in HeelonBackup, please report it to us responsibly.
+We take security seriously. If you discover any security vulnerability in
+HeelonBackup, please report it to us responsibly.
 
 ### How to Report
 
@@ -20,9 +23,11 @@ We take security seriously. If you discover any security vulnerability in Heelon
 
 Instead, send us an email with details about the vulnerability:
 
-📧 **Security Contact**: security@heelonbackup.dev (or use maintainer contact if this address doesn't exist)
+📧 **Security Contact**: <security@heelonbackup.dev> (or use maintainer contact
+if this address doesn't exist)
 
 Alternatively, if you don't have our direct contact, you can:
+
 1. Open a **private** GitHub issue (if you have repository access)
 2. Use GitHub's security advisory feature
 3. Contact us through other secure channels
@@ -41,10 +46,11 @@ To help us understand and reproduce the vulnerability, please include:
 
 ### Response Time
 
-We will acknowledge your report within **48 hours** and provide an initial response.
+We will acknowledge your report within **48 hours** and provide an initial
+response.
 
 | Severity | Response Time | Resolution Time |
-|----------|---------------|-----------------|
+| --- | --- | --- |
 | Critical | 24 hours | 7 days |
 | High | 48 hours | 14 days |
 | Medium | 72 hours | 30 days |
@@ -54,12 +60,15 @@ We will acknowledge your report within **48 hours** and provide an initial respo
 
 When a security vulnerability is discovered:
 
-1. **Private Notification**: We notify maintainers and key contributors privately
+1. **Private Notification**: We notify maintainers and key contributors
+   privately
 2. **Fix Development**: We work on a fix in a private branch
 3. **Testing**: The fix is thoroughly tested
 4. **Release**: A patched version is released as soon as possible
-5. **Disclosure**: We publicly disclose the vulnerability after the fix is released
-6. **Advisory**: We publish a security advisory with details and mitigation steps
+5. **Disclosure**: We publicly disclose the vulnerability after the fix is
+   released
+6. **Advisory**: We publish a security advisory with details and mitigation
+   steps
 
 ### Disclosure Policy
 
@@ -75,8 +84,10 @@ We follow a **coordinated disclosure** approach:
 ### For Users
 
 1. **Keep Updated**: Always use the latest version of HeelonBackup
-2. **Secure Configuration**: Store passwords in environment variables, not in config files
-3. **Network Security**: Use encrypted connections (SMB3 encryption enabled by default)
+2. **Secure Configuration**: Store passwords in environment variables, not in
+   config files
+3. **Network Security**: Use encrypted connections (SMB3 encryption enabled by
+   default)
 4. **Access Control**: Limit access to your configuration files
 5. **Audit Logs**: Regularly review backup logs for suspicious activity
 
@@ -92,40 +103,56 @@ We follow a **coordinated disclosure** approach:
 
 ### SMB Client Dependencies
 
-HeelonBackup uses the system `smbclient` for SMB operations. Security considerations:
+HeelonBackup uses the system `smbclient` for SMB operations. Security
+considerations:
 
-- Ensure `smbclient` is from a trusted source (your distribution's package manager)
+- Ensure `smbclient` is from a trusted source (your distribution's package
+  manager)
 - Keep `smbclient` updated to the latest version
 - Be aware that `smbclient` has its own security considerations
 
 ### Data Transmission
 
 - **Without Encryption**: Data transmitted via SMB may be visible on the network
-- **With Encryption**: SMB3 encryption protects data in transit (enabled by default)
-- **At Rest**: Ordinary files are stored as-is. Optional [sealed sources](docs/configuration.md#sealed-sources)
-  use authenticated age encryption before transfer; only encrypted archives reach
-  the NAS. This does not retroactively protect existing plaintext backups.
+- **With Encryption**: SMB3 encryption protects data in transit (enabled by
+  default)
+- **At Rest**: Ordinary files are stored as-is. Optional
+  [sealed sources](docs/configuration.md#sealed-sources) use authenticated age
+  encryption before transfer; only encrypted archives reach the NAS. This does
+  not retroactively protect existing plaintext backups.
 
 ### Password Storage
 
-- **Recommended (interactive)**: the password is asked with a **masked prompt** when the NAS connection starts — nothing is stored in the shell history, the environment or on disk
-- **Non-interactive runs only** (scripts, cron, `sudo` without a tty): use the `HEELONBACKUP_SMB_PASSWORD` environment variable (when set and not empty)
-- **Alternative (non-interactive)**: store in the configuration file (`smb.password`, file mode 600)
-- **Never**: hardcoded passwords in scripts, command lines, logs or error messages — the password is passed to `smbclient` only through its `PASSWD` environment variable, never as a command-line argument
+- **Recommended (interactive)**: the password is asked with a **masked prompt**
+  when the NAS connection starts — nothing is stored in the shell history, the
+  environment or on disk
+- **Non-interactive runs only** (scripts, cron, `sudo` without a tty): use the
+  `HEELONBACKUP_SMB_PASSWORD` environment variable (when set and not empty)
+- **Alternative (non-interactive)**: store in the configuration file
+  (`smb.password`, file mode 600)
+- **Never**: hardcoded passwords in scripts, command lines, logs or error
+  messages — the password is passed to `smbclient` only through its `PASSWD`
+  environment variable, never as a command-line argument
 
 ## Security Features
 
 HeelonBackup includes the following security features:
 
 1. **SHA-256 Checksums**: Every file is verified using cryptographic hashes
-2. **Secure Password Handling**: masked prompt in interactive sessions (environment variable only for non-interactive runs); the password never appears on a command line, in logs or in errors
+2. **Secure Password Handling**: masked prompt in interactive sessions
+   (environment variable only for non-interactive runs); the password never
+   appears on a command line, in logs or in errors
 3. **SMB3 Encryption**: Support for encrypted SMB connections
-4. **No Plaintext Passwords**: Passwords are never logged or displayed in plaintext
-5. **Minimal Dependencies**: Reduced attack surface through minimal external dependencies
+4. **No Plaintext Passwords**: Passwords are never logged or displayed in
+   plaintext
+5. **Minimal Dependencies**: Reduced attack surface through minimal external
+   dependencies
 
 ## Credit
 
-We want to give proper credit to security researchers who responsibly disclose vulnerabilities. If you report a security issue, let us know if you'd like to be credited in our release notes and security advisories.
+We want to give proper credit to security researchers who responsibly disclose
+vulnerabilities. If you report a security issue, let us know if you'd like to be
+credited in our release notes and security advisories.
 
 ## Legal
 
@@ -133,7 +160,8 @@ By reporting a vulnerability to us, you:
 
 1. Agree that we may use the information to improve security
 2. Grant us a non-exclusive license to reproduce, test, and fix the issue
-3. Agree not to publicly disclose the vulnerability until we've had a reasonable time to respond
+3. Agree not to publicly disclose the vulnerability until we've had a reasonable
+   time to respond
 
 ## Resources
 
@@ -147,4 +175,5 @@ By reporting a vulnerability to us, you:
 
 **Maintainer**: HeelonBackup Team
 
-For general questions (not security-related), please use the regular GitHub issues tracker.
+For general questions (not security-related), please use the regular GitHub
+issues tracker.

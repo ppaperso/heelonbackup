@@ -8,43 +8,52 @@
 [![dependencies](https://img.shields.io/badge/dependencies-up%20to%20date-green)](https://github.com/heelon/heelonbackup/blob/main/Cargo.toml)
 [![Maintenance](https://img.shields.io/badge/maintenance-actively%20developed-brightgreen)](https://github.com/heelon/heelonbackup)
 
-**HeelonBackup** is an open-source, reliable, and optimized backup tool written in Rust for backing up Linux laptops (Fedora 44+) to Synology NAS (BeeStation) via SMB.
+**HeelonBackup** is an open-source, reliable, and optimized backup tool written
+in Rust for backing up Linux laptops (Fedora 44+) to Synology NAS (BeeStation)
+via SMB.
 
 ## ⭐ Features
 
 - ✅ **Reliable Backups**: Every file is verified using SHA-256 checksums
-- ✅ **Parallel Transfers**: Uses multiple smbclient sessions for maximum performance
+- ✅ **Parallel Transfers**: Uses multiple smbclient sessions for maximum
+  performance
 - ✅ **Clear Status**: Displays date, time, size, and status of each backup
 - ✅ **Restore Capability**: Can restore files from backups
 - ✅ **Verification**: Full integrity verification with optional deep mode
 - ✅ **Error Handling**: Robust error management with clear messages
-- ✅ **Flexible Configuration**: JSON configuration with sources, exclusions, authentication
+- ✅ **Flexible Configuration**: JSON configuration with sources, exclusions,
+  authentication
 - ✅ **Progress Tracking**: Real-time progress bars with ETA
 - ✅ **Local History**: Backup history stored on your machine
-- ✅ **Sealed Sources**: Optional authenticated age archives of sensitive files, created automatically before backup (CLI `seal`, console `e`). See [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
+- ✅ **Sealed Sources**: Optional authenticated age archives of sensitive files,
+  created automatically before backup (CLI `seal`, console `e`). See
+  [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
 
 ### Release notes — 0.2.0
 
-- Optional `sealed` configuration, local `seal --dry-run`, and automatic pre-backup
-  sealing shared by CLI and console.
+- Optional `sealed` configuration, local `seal --dry-run`, and automatic
+  pre-backup sealing shared by CLI and console.
 - Plaintext exclusion of sensitive paths, private atomic archives, and a staging
   lock held through transfer. Existing configurations behave as before.
 - Uses the age 0.11 maintenance line: age 0.12 currently introduces a transitive
   cryptographic dependency flagged by `cargo audit`. Audit still reports
   unmaintained build dependencies; these are not suppressed.
-- Guided console setup of sealed sources and masked keyring passphrases, sealed-only
-  backups with mandatory preview, and confirmed local history cleanup. CLI equivalents:
-  `backup --sealed-only`, `seal --set-passphrase`, `history clear --yes`.
+- Guided console setup of sealed sources and masked keyring passphrases,
+  sealed-only backups with mandatory preview, and confirmed local history
+  cleanup. CLI equivalents: `backup --sealed-only`, `seal --set-passphrase`,
+  `history clear --yes`.
 
 ## 📋 Requirements
 
 ### System
+
 - Linux Fedora 44+ (or any recent distribution with glibc 2.34+)
 - Rust 1.99+ (MSRV, edition 2024; latest stable recommended)
 - `smbclient` installed: `sudo dnf install samba-client`
 - `cifs-utils` for CIFS mounts (optional)
 
 ### Synology NAS
+
 - SMB share configured and accessible
 - Write access for the backup user
 - SMB3 recommended (encryption support)
@@ -121,8 +130,9 @@ Create the file `~/.config/heelonbackup/config.json`:
 ```
 
 ### SMB Options
+
 | Option | Description | Default |
-|--------|-------------|--------|
+| --- | --- | --- |
 | `url` | SMB share URL (e.g., `smb://nas-ip/share[/folder]`) | **Required** |
 | `username` | Username for SMB connection | **Required** |
 | `password` | Password (optional, prefer environment variable) | `null` |
@@ -131,26 +141,29 @@ Create the file `~/.config/heelonbackup/config.json`:
 | `encrypt` | Require SMB3 encryption | `true` |
 
 ### Backup Options
+
 | Option | Description | Default |
-|--------|-------------|--------|
+| --- | --- | --- |
 | `sources` | Source directories to backup | `["/home"]` |
 | `excludes` | Exclusion patterns (glob patterns) | `[]` |
-
-Folders containing a valid [`CACHEDIR.TAG`](https://bford.info/cachedir/) (Cargo `target/`, many caches) are always skipped,
-as are Python virtual environments (folders containing `pyvenv.cfg`, whatever their name): recreate them from the project requirements.
-Patterns without `/` match a name at any depth in **every** source; anchor project-only patterns
-on their folder, e.g. `/data/projects/**/dist`.
-For Firefox site caches, use an anchored pattern such as
-`/home/user/.config/mozilla/firefox/*/storage/default/*/cache`.
-Keep the rest of `storage`: it can contain site data, not just caches.
-Close Firefox before backing up its profile to avoid inconsistent databases.
 | `max_file_size` | Maximum file size (0 = unlimited) | `0` |
 | `workers` | Number of parallel workers | CPU count |
+
+Folders containing a valid [`CACHEDIR.TAG`](https://bford.info/cachedir/) (Cargo
+`target/`, many caches) are always skipped, as are Python virtual environments
+(folders containing `pyvenv.cfg`, whatever their name): recreate them from the
+project requirements. Patterns without `/` match a name at any depth in
+**every** source; anchor project-only patterns on their folder, e.g.
+`/data/projects/**/dist`. For Firefox site caches, use an anchored pattern such
+as `/home/user/.config/mozilla/firefox/*/storage/default/*/cache`. Keep the rest
+of `storage`: it can contain site data, not just caches. Close Firefox before
+backing up its profile to avoid inconsistent databases.
 
 ### Environment Variables
 
 ```bash
-# SMB password for NON-interactive runs only (scripts, cron); in a terminal it is asked masked at launch
+# SMB password for NON-interactive runs only (scripts, cron); in a terminal
+# it is asked masked at launch
 export HEELONBACKUP_SMB_PASSWORD="your_password"
 
 # Log level (debug, info, warn, error)
@@ -164,7 +177,12 @@ export HEELONBACKUP_ENV=dev
 
 ### 🖥️ Interactive Mode
 
-Run `heelonbackup` **without a subcommand** to open the interactive console: a full-screen dashboard (bilingual EN/FR) showing the version, environment, live date/time, NAS state (online/offline), the last backup, and a terminal pane that follows the running operation live:
+Run `heelonbackup` **without a subcommand** to open the interactive console: a
+full-screen dashboard (bilingual EN/FR) showing the version, environment, live
+date/time, NAS state (online/offline), the last backup, and a terminal pane that
+follows the running operation live:
+
+<!-- markdownlint-disable MD013 -->
 
 ```text
  HeelonBackup v0.1.0   PROD                                     2026-11-06 14:32:05    EN | FR
@@ -189,7 +207,12 @@ Run `heelonbackup` **without a subcommand** to open the interactive console: a f
  Ctrl-C interrupt · Tab switch panel
 ```
 
-Guided flows: backup (a dry run is always proposed before any real transfer), status, backups on the NAS, verify, restore (dry run first) and configuration. Every subcommand below keeps the classic CLI behavior. Details in the [user guide](docs/user_guide.md) and [guide utilisateur](docs/user_guide_fr.md).
+<!-- markdownlint-enable MD013 -->
+
+Guided flows: backup (a dry run is always proposed before any real transfer),
+status, backups on the NAS, verify, restore (dry run first) and configuration.
+Every subcommand below keeps the classic CLI behavior. Details in the
+[user guide](docs/user_guide.md) and [guide utilisateur](docs/user_guide_fr.md).
 
 ### 💾 Backup
 
@@ -221,7 +244,8 @@ heelonbackup status --all
 ```
 
 Example output:
-```
+
+```text
 ✅ heelonbackup/20261007_143022
    Started:   2026-10-07 14:30:22
    Finished:  2026-10-07 14:35:12 (4m 50s)
@@ -238,16 +262,22 @@ Example output:
 # List all backups on the NAS
 heelonbackup list
 
-# Check that the NAS answers on its SMB port (no password needed; exit 0 online, 1 offline)
+# Check that the NAS answers on its SMB port (no password needed;
+# exit 0 online, 1 offline)
 heelonbackup ping
 ```
 
 Example output:
-```
+
+<!-- markdownlint-disable MD013 -->
+
+```text
 heelonbackup/20261007_143022  ✅ completed     45.67 GB  12487 files  2026-10-07 14:30:22
 heelonbackup/20261006_180000  ✅ completed     45.23 GB  12345 files  2026-10-06 18:00:00
 heelonbackup/20261005_101530  ⚠️  completed w/errors  45.10 GB  12200 files  2026-10-05 10:15:30
 ```
+
+<!-- markdownlint-enable MD013 -->
 
 ### ✅ Verify
 
@@ -311,13 +341,16 @@ heelonbackup completions fish > ~/.config/fish/completions/heelonbackup.fish
 
 - **Encryption**: Support for SMB3 traffic encryption
 - **Password Security**: No password storage in logs or command line
-- **Masked password prompt**: in a terminal the SMB password is typed hidden at launch (never stored; the interactive console asks it once per session and keeps it in memory only); `HEELONBACKUP_SMB_PASSWORD` is only for non-interactive runs, and the password is never passed on a command line
+- **Masked password prompt**: in a terminal the SMB password is typed hidden at
+  launch (never stored; the interactive console asks it once per session and
+  keeps it in memory only); `HEELONBACKUP_SMB_PASSWORD` is only for
+  non-interactive runs, and the password is never passed on a command line
 - **Verification**: SHA-256 checksums for every backed up file
 - **Permissions**: Preserves original Unix permissions
 
 ## 📊 Technical Architecture
 
-```
+```text
 src/
 ├── main.rs              # Entry point with panic handling
 ├── lib.rs               # Main library exports
@@ -353,6 +386,7 @@ src/
 5. **History**: Local history storage in `~/.local/share/heelonbackup/history/`
 
 ### Parallel Transfer
+
 - Files are grouped in batches (200 files or 256MB per batch)
 - Each batch is processed by a separate smbclient session
 - Multiple workers run concurrently (configurable)
@@ -361,7 +395,8 @@ src/
 
 ## 📈 Performance
 
-- **Parallel Transfer**: Up to N concurrent smbclient sessions (N = worker count)
+- **Parallel Transfer**: Up to N concurrent smbclient sessions (N = worker
+  count)
 - **Optimized Batches**: 200 files or 256MB per session for maximum throughput
 - **Efficient Hashing**: SHA-256 computed during transfer to minimize total time
 - **Low Memory**: Minimal memory footprint through streaming
@@ -369,49 +404,64 @@ src/
 ## 🔧 Troubleshooting
 
 ### smbclient not installed
-```
+
+```text
 error: smbclient is not installed
 ```
+
 **Solution**: `sudo dnf install samba-client`
 
 ### SMB connection problem
-```
+
+```text
 error: cannot reach the NAS: connection failed
 ```
+
 **Solution**:
+
 ```bash
 # Test connection manually
 smbclient //nas-ip/share -U your_username
 ```
 
 ### Authentication problem
-```
+
+```text
 error: SMB authentication failed: session setup failed
 ```
+
 **Solution**:
+
 - Verify username and password
-- In a terminal the password is asked masked at launch; for scripts/cron use the env var: `export HEELONBACKUP_SMB_PASSWORD="your_password"`
+- In a terminal the password is asked masked at launch; for scripts/cron use the
+  env var: `export HEELONBACKUP_SMB_PASSWORD="your_password"`
 
 ### Missing configuration
-```
+
+```text
 error: configuration file not found at ~/.config/heelonbackup/config.json
 ```
+
 **Solution**: `heelonbackup config init`
 
 ### Permission problem
-```
+
+```text
 error: SMB operation failed: NT_STATUS_ACCESS_DENIED
 ```
+
 **Solution**: Check permissions on the SMB share
 
 ## 🧪 Development
 
 ### Prerequisites
+
 - Rust 2024 edition
 - Linux with glibc 2.34+
 - smbclient installed
 
 ### Setup
+
 ```bash
 git clone https://github.com/heelon/heelonbackup.git
 cd heelonbackup
@@ -420,18 +470,24 @@ cargo build
 
 ### Development environment
 
-With `HEELONBACKUP_ENV=dev` (exported by every `just` recipe), HeelonBackup keeps tests apart
-from production:
+With `HEELONBACKUP_ENV=dev` (exported by every `just` recipe), HeelonBackup
+keeps tests apart from production:
+
+<!-- markdownlint-disable MD013 -->
 
 | | Production (default) | Development |
-|---|---|---|
+| --- | --- | --- |
 | Configuration | `~/.config/heelonbackup/config.json` | `<project>/.heelonbackup/config.json` |
 | History | `~/.local/share/heelonbackup/history/` | `<project>/.heelonbackup/history/` |
 | `storage.base_dir` | must **not** start with `dev_` | must start with `dev_` |
 
-A red banner is printed on stderr in development. `.heelonbackup/` is ignored by git.
+<!-- markdownlint-enable MD013 -->
+
+A red banner is printed on stderr in development. `.heelonbackup/` is ignored by
+git.
 
 ### Tests
+
 ```bash
 # Run all tests
 cargo test
@@ -443,6 +499,7 @@ cargo test transfer
 ```
 
 ### Checks
+
 ```bash
 # Code formatting
 cargo fmt --check
@@ -471,11 +528,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 
 ## 👤 Code of Conduct
 
-This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code.
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By
+participating, you are expected to uphold this code.
 
-## 🛡️ Security
+## 🛡️ Security Policy
 
-See [SECURITY.md](SECURITY.md) for security policies and vulnerability reporting procedures.
+See [SECURITY.md](SECURITY.md) for security policies and vulnerability reporting
+procedures.
 
 ## 🙏 Acknowledgments
 
@@ -489,6 +548,7 @@ See [SECURITY.md](SECURITY.md) for security policies and vulnerability reporting
 
 **HeelonBackup** - Your reliable and performant backup solution to Synology NAS
 
-*Made with ❤️ and Rust*
+Made with ❤️ and Rust
 
-> **Note**: This project uses system `smbclient` for SMB operations. Ensure it is installed and available in your PATH.
+> **Note**: This project uses system `smbclient` for SMB operations. Ensure it
+> is installed and available in your PATH.
