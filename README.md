@@ -29,8 +29,12 @@ via SMB.
   created automatically before backup (CLI `seal`, console `e`). See
   [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
 
-### Release notes — 0.3.0
+### Release notes — 0.3.1
 
+Includes the changes prepared for 0.3.0, which was not released:
+
+- Static Linux x86-64 release binary and runtime development paths.
+- One-command NAS backup, verification and restoration test workflow.
 - Opt in to retrieving the SMB password from the Linux session keyring.
 - Rust 1.100.1 and updated dependencies; backup timestamps are stored in UTC
   and displayed in the local time zone.
