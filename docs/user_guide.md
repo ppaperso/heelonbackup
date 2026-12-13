@@ -1001,8 +1001,11 @@ This encrypts all data transmitted between your computer and the NAS.
 
 HeelonBackup uses SHA-256 checksums to ensure data integrity:
 
-- Each file is hashed before transfer
+- Each file is hashed before transfer; a file modified between its checksum and
+  the end of its upload is retried, then reported as failed
 - Checksums are stored in the backup manifest
+- The manifest is uploaded under a temporary name and only then renamed: an
+  interrupted upload never leaves a truncated manifest
 - Files can be verified after transfer
 - Deep verification downloads and re-hashes files
 

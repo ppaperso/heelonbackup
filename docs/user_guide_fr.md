@@ -1031,11 +1031,15 @@ Cela chiffrera toutes les données transmises entre votre ordinateur et le NAS.
 
 ### Intégrité des Données
 
-HeelonBackup utilise des checksums SHA-256 pour garantir l'intégrité des données
-:
+HeelonBackup utilise des checksums SHA-256 pour garantir l'intégrité des
+données :
 
-- Chaque fichier est haché avant le transfert
+- Chaque fichier est haché avant le transfert ; un fichier modifié entre le
+  calcul de son checksum et la fin de son envoi est réessayé, puis signalé en
+  échec
 - Les checksums sont stockés dans le manifest de sauvegarde
+- Le manifest est envoyé sous un nom temporaire, puis renommé : un envoi
+  interrompu ne laisse jamais de manifest tronqué
 - Les fichiers peuvent être vérifiés après le transfert
 - La vérification approfondie télécharge et re-hache les fichiers
 
