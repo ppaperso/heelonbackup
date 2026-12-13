@@ -41,7 +41,7 @@ sha2 = "0.11"
 hex = "0.4"
 
 # Authenticated, streaming archives of sensitive sources
-age = { git = "https://github.com/str4d/rage", rev = "11c93ccd835302b94cacda33c480dc0327ac40b6" }
+age = "0.13"
 flate2 = "1.1"
 tar = "0.4"
 
