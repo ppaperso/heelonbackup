@@ -344,6 +344,12 @@ are not counted as skipped. Retention is not applied after an incomplete backup;
 only clean full backups count toward the retention limit. A deep verification
 checks the hashes of saved files but cannot check files that were never saved.
 
+The final report groups skipped entries by reason and failed files by reason and
+folder (for example `131 × verification failed: missing on the NAS — in
+/home/user/.local/share/uv/…`), so the folder to exclude stands out. When
+retention is not applied, the report says why and how many backups, of what
+total size, the NAS now holds. Symbolic links are recorded, not skipped.
+
 ### Sealing Sensitive Sources
 
 SMB3 encrypts transport, not files stored on the NAS. Configure

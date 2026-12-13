@@ -7,11 +7,11 @@ use crate::backup::{Excludes, ScanReport, scan};
 use crate::config::{Config, SmbTarget};
 use crate::error::{BackupError, Result};
 use crate::storage::backup_manifest::{
-    MANIFEST_FILE, NOT_TRANSFERRED, SUMMARY_FILE, new_backup_name,
+    MANIFEST_FILE, NOT_TRANSFERRED, SUMMARY_FILE, issues_by_reason, new_backup_name,
 };
 use crate::storage::smb_client::RemoteFiles;
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
-use crate::storage::{BackupManifest, BackupStatus, FileInfo, LocalHistory, SmbClient};
+use crate::storage::{BackupManifest, BackupStatus, FileInfo, FileIssue, LocalHistory, SmbClient};
 use crate::ui;
 use jiff::Timestamp;
 use std::path::PathBuf;
@@ -249,6 +249,12 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     }
     let exit = exit?;
     print_summary(&manifest, &target);
+    if !manifest.partial
+        && manifest.status == BackupStatus::CompletedWithErrors
+        && config.storage.retention > 0
+    {
+        explain_retention_kept(&config, &client, &manifest).await;
+    }
     Ok(exit)
 }
 
@@ -382,8 +388,6 @@ async fn execute(
         // backup of specific paths: old backups are left untouched
     } else if retention_allowed(manifest) {
         apply_retention(config, client, history, &manifest.name).await;
-    } else if manifest.status == BackupStatus::CompletedWithErrors && config.storage.retention > 0 {
-        print_retention_kept();
     }
 
     Ok(if interrupted {
@@ -557,8 +561,40 @@ fn print_connected(target: &SmbTarget, encrypt: bool) {
     );
 }
 
-fn print_retention_kept() {
-    ui::say!("ℹ️  Old backups were kept because this backup has errors.");
+/// Retention did not run: say why, and what the old backups now take on the NAS,
+/// so that repeated backups with errors do not fill it up unnoticed
+async fn explain_retention_kept(config: &Config, client: &SmbClient, m: &BackupManifest) {
+    let mut issues = Vec::new();
+    if m.failed_count > 0 {
+        issues.push(format!("{} failed", m.failed_count));
+    }
+    if m.skipped_count > 0 {
+        issues.push(format!("{} skipped", m.skipped_count));
+    }
+    ui::say!(
+        "ℹ️  Retention (keep {}) not applied: this backup has {} entries.",
+        config.storage.retention,
+        issues.join(" and ")
+    );
+    let stored = match config.remote_base() {
+        Ok(base) => remote::load_summaries(client, &base).await.ok(),
+        Err(_) => None,
+    };
+    if let Some(backups) = stored {
+        let size: u64 = backups
+            .iter()
+            .filter_map(|(_, s)| s.as_ref())
+            .map(|s| s.total_size)
+            .sum();
+        ui::say!(
+            "    The NAS now holds {} backups ({}).",
+            backups.len(),
+            ui::bytes(size)
+        );
+    }
+    ui::say!(
+        "    Fix or exclude these entries (`heelonbackup status --detailed`) so that the next backup can remove old ones."
+    );
 }
 
 fn print_removed(name: &str, keep: usize) {
@@ -598,10 +634,11 @@ fn print_summary(m: &BackupManifest, target: &SmbTarget) {
         ui::say!("  Verified:    all saved files are present on the NAS with the right size");
     }
     if m.skipped_count > 0 {
-        ui::say!(
-            "  Skipped:     {} (see `heelonbackup status --detailed`)",
-            m.skipped_count
-        );
+        ui::say!("  Skipped:     {}", m.skipped_count);
+        let grouped = issues_by_reason(&m.skipped);
+        ui::print_limited(&grouped, 10, |(reason, count)| {
+            format!("{count} × {reason}")
+        });
     }
     let (not_done, failed): (Vec<_>, Vec<_>) = m
         .failed
@@ -612,7 +649,10 @@ fn print_summary(m: &BackupManifest, target: &SmbTarget) {
     }
     if !failed.is_empty() {
         ui::say!("  Failed:      {}", failed.len());
-        ui::print_limited(&failed, 10, |i| format!("{}: {}", i.path, i.reason));
+        ui::print_limited(&group_failures(&failed), 10, FailureGroup::line);
+    }
+    if m.skipped_count > 0 || !failed.is_empty() {
+        ui::say!("  Details:     `heelonbackup status --detailed`");
     }
     if let Some(notes) = &m.notes {
         ui::say!("  Note:        {notes}");
@@ -620,9 +660,151 @@ fn print_summary(m: &BackupManifest, target: &SmbTarget) {
     ui::say!("{}", ui::RULE);
 }
 
+/// Failures sharing a reason, with the deepest folder that contains them all
+#[derive(Debug, PartialEq, Eq)]
+struct FailureGroup {
+    reason: String,
+    count: usize,
+    /// The only path of the group, or the folder common to all its paths
+    location: String,
+}
+
+impl FailureGroup {
+    fn line(&self) -> String {
+        if self.count == 1 {
+            format!("{}: {}", self.location, self.reason)
+        } else {
+            format!("{} × {} — in {}", self.count, self.reason, self.location)
+        }
+    }
+}
+
+/// Group failures by reason, numbers aside (`908 bytes on the NAS, 2224 expected` and
+/// `12 bytes on the NAS, 40 expected` are the same problem), most frequent first
+fn group_failures(failed: &[&FileIssue]) -> Vec<FailureGroup> {
+    let mut groups: Vec<(String, Vec<&FileIssue>)> = Vec::new();
+    for issue in failed {
+        let key = without_numbers(&issue.reason);
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, members)) => members.push(issue),
+            None => groups.push((key, vec![issue])),
+        }
+    }
+    let mut groups: Vec<FailureGroup> = groups
+        .into_iter()
+        .map(|(key, members)| match members.as_slice() {
+            [only] => FailureGroup {
+                reason: only.reason.clone(),
+                count: 1,
+                location: only.path.clone(),
+            },
+            _ => FailureGroup {
+                reason: key,
+                count: members.len(),
+                location: common_folder(members.iter().map(|i| i.path.as_str())),
+            },
+        })
+        .collect();
+    groups.sort_by_key(|g| std::cmp::Reverse(g.count));
+    groups
+}
+
+/// `reason` with every run of digits replaced by `N`
+fn without_numbers(reason: &str) -> String {
+    let mut out = String::with_capacity(reason.len());
+    let mut in_number = false;
+    for c in reason.chars() {
+        if c.is_ascii_digit() {
+            if !in_number {
+                out.push('N');
+            }
+            in_number = true;
+        } else {
+            out.push(c);
+            in_number = false;
+        }
+    }
+    out
+}
+
+/// Deepest folder containing all `paths`
+fn common_folder<'a>(paths: impl Iterator<Item = &'a str>) -> String {
+    let mut common: Option<Vec<&str>> = None;
+    for path in paths {
+        let folder: Vec<&str> = path
+            .rsplit_once('/')
+            .map_or("", |(dir, _)| dir)
+            .split('/')
+            .collect();
+        common = Some(match common {
+            None => folder,
+            Some(prev) => prev
+                .iter()
+                .zip(&folder)
+                .take_while(|(a, b)| a == b)
+                .map(|(a, _)| *a)
+                .collect(),
+        });
+    }
+    match common.unwrap_or_default().join("/") {
+        folder if folder.is_empty() => "/".to_string(),
+        folder => folder,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_are_grouped_by_reason_and_folder() {
+        let issue = |path: &str, reason: &str| FileIssue {
+            path: path.into(),
+            reason: reason.into(),
+        };
+        let terminfo = "/home/u/.local/share/uv/python/cpython/share/terminfo";
+        let issues = [
+            issue(
+                "/home/u/.local/share/gvfs-metadata/root.log",
+                "cannot read: No such file or directory (os error 2)",
+            ),
+            issue(
+                &format!("{terminfo}/E/Eterm"),
+                "verification failed: 908 bytes on the NAS, 2224 expected",
+            ),
+            issue(
+                &format!("{terminfo}/e/ecma+color"),
+                "verification failed: missing on the NAS",
+            ),
+            issue(
+                &format!("{terminfo}/e/elks"),
+                "verification failed: missing on the NAS",
+            ),
+            issue(
+                &format!("{terminfo}/x/xterm"),
+                "verification failed: missing on the NAS",
+            ),
+            issue(
+                &format!("{terminfo}/s/screen"),
+                "verification failed: 10 bytes on the NAS, 20 expected",
+            ),
+        ];
+        let refs: Vec<&FileIssue> = issues.iter().collect();
+        let lines: Vec<String> = group_failures(&refs)
+            .iter()
+            .map(FailureGroup::line)
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                format!("3 × verification failed: missing on the NAS — in {terminfo}"),
+                format!("2 × verification failed: N bytes on the NAS, N expected — in {terminfo}"),
+                "/home/u/.local/share/gvfs-metadata/root.log: cannot read: No such file or directory (os error 2)".to_string(),
+            ]
+        );
+        assert_eq!(common_folder(["/a/b", "/c/d"].into_iter()), "/");
+        assert_eq!(common_folder(["/a/b/c", "/a/b/d"].into_iter()), "/a/b");
+    }
 
     fn backup(name: &str, status: BackupStatus, partial: bool) -> (String, Option<BackupManifest>) {
         let mut m = BackupManifest::new(name.into(), String::new(), String::new(), vec![]);

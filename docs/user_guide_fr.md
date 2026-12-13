@@ -351,6 +351,13 @@ rétention ne s'applique pas après un backup incomplet ; seuls les backups
 complets sans erreur comptent dans sa limite. Une vérification approfondie
 contrôle les empreintes des fichiers sauvegardés, pas ceux jamais sauvegardés.
 
+Le bilan final regroupe les éléments ignorés par motif et les échecs par motif et
+par dossier (par exemple `131 × verification failed: missing on the NAS — in
+/home/user/.local/share/uv/…`) : le dossier à exclure saute aux yeux. Quand la
+rétention ne s'applique pas, le bilan dit pourquoi et combien de sauvegardes, de
+quelle taille totale, le NAS conserve désormais. Les liens symboliques sont
+enregistrés, pas ignorés.
+
 ### Sceller les sources sensibles
 
 SMB3 chiffre le transport, pas les fichiers stockés sur le NAS. Configurez les

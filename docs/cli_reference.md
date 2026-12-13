@@ -87,7 +87,9 @@ Symbolic links are not followed: each one is recorded in the manifest with its
 target, and `restore` recreates it. Missing configured sources and skipped files
 are reported as warnings (exit 2), including in a dry run. Intentional exclusion
 patterns are not counted as skipped. Retention never runs after an incomplete
-backup and counts only clean full backups toward its limit.
+backup and counts only clean full backups toward its limit; the report then
+says why, and how many backups (and how much space) the NAS holds. The report
+groups skipped entries by reason, and failed files by reason and common folder.
 
 ### backup Examples
 
