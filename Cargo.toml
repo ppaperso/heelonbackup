@@ -1,6 +1,6 @@
 [package]
 name = "heelonbackup"
-version = "0.3.3"
+version = "0.4.0"
 edition = "2024"
 authors = ["heelon"]
 description = "Reliable backup tool for Linux to Synology NAS (BeeStation) via SMB"
