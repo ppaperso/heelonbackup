@@ -6,9 +6,9 @@ use super::{Exit, remote};
 use crate::config::Config;
 use crate::error::{BackupError, Result};
 use crate::storage::BackupManifest;
+use crate::storage::smb_client::RemoteFiles;
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
 use crate::ui;
-use std::collections::HashMap;
 
 pub async fn run(config: &Config, name: Option<&str>, deep: bool) -> Result<Exit> {
     let client = remote::connect(config).await?;
@@ -18,18 +18,14 @@ pub async fn run(config: &Config, name: Option<&str>, deep: bool) -> Result<Exit
     let spinner = ui::spinner("Listing files on the NAS...");
     let listing = client.list(&manifest.data_dir(), true).await;
     spinner.finish_and_clear();
-    let remote_files: HashMap<String, u64> = listing?
-        .into_iter()
-        .filter(|e| !e.is_dir)
-        .map(|e| (e.path, e.size))
-        .collect();
+    let remote_files = RemoteFiles::new(listing?);
 
     let mut problems: Vec<(String, String)> = Vec::new();
     let mut present = Vec::new();
     for (key, info) in &manifest.files {
-        match remote_files.get(&manifest.remote_path(key)) {
+        match remote_files.size(&manifest.remote_path(key)) {
             None => problems.push((key.clone(), "missing on the NAS".into())),
-            Some(&size) if size != info.size => problems.push((
+            Some(size) if size != info.size => problems.push((
                 key.clone(),
                 format!("{size} bytes on the NAS, {} expected", info.size),
             )),

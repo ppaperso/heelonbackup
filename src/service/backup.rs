@@ -9,11 +9,11 @@ use crate::error::{BackupError, Result};
 use crate::storage::backup_manifest::{
     MANIFEST_FILE, NOT_TRANSFERRED, SUMMARY_FILE, new_backup_name,
 };
+use crate::storage::smb_client::RemoteFiles;
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
 use crate::storage::{BackupManifest, BackupStatus, FileInfo, LocalHistory, SmbClient};
 use crate::ui;
 use jiff::Timestamp;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracing::warn;
@@ -327,28 +327,26 @@ async fn execute(
         let spinner = ui::spinner("Verifying files on the NAS...");
         let listing = client.list(&manifest.data_dir(), true).await;
         spinner.finish_and_clear();
-        let remote: HashMap<String, u64> = listing?
-            .into_iter()
-            .filter(|e| !e.is_dir)
-            .map(|e| (e.path, e.size))
-            .collect();
+        let remote = RemoteFiles::new(listing?);
         let rejected: Vec<(String, String)> = manifest
             .files
             .iter()
-            .filter_map(|(key, info)| match remote.get(&manifest.remote_path(key)) {
-                Some(&size) if size == info.size => None,
-                Some(&size) => Some((
-                    key.clone(),
-                    format!(
-                        "verification failed: {size} bytes on the NAS, {} expected",
-                        info.size
-                    ),
-                )),
-                None => Some((
-                    key.clone(),
-                    "verification failed: missing on the NAS".into(),
-                )),
-            })
+            .filter_map(
+                |(key, info)| match remote.size(&manifest.remote_path(key)) {
+                    Some(size) if size == info.size => None,
+                    Some(size) => Some((
+                        key.clone(),
+                        format!(
+                            "verification failed: {size} bytes on the NAS, {} expected",
+                            info.size
+                        ),
+                    )),
+                    None => Some((
+                        key.clone(),
+                        "verification failed: missing on the NAS".into(),
+                    )),
+                },
+            )
             .collect();
         for (key, reason) in rejected {
             manifest.reject(&key, reason);
