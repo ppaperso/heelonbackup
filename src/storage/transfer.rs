@@ -8,6 +8,8 @@ use crate::backup::hash_file;
 use crate::storage::smb_client::{SmbClient, quote, smb_display_path};
 use indicatif::ProgressBar;
 use std::collections::{HashMap, VecDeque};
+use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,6 +20,9 @@ const BATCH_FILES: usize = 200;
 const BATCH_BYTES: u64 = 256 * 1024 * 1024;
 /// Consecutive failed sessions after which the transfer is aborted (NAS gone, network down...)
 const MAX_SESSION_ERRORS: u32 = 3;
+/// Failure reason of a file whose content changed between its checksum and its upload
+pub const CHANGED: &str =
+    "changed during backup (still being written? close the application or exclude the file)";
 
 #[derive(Debug, Clone)]
 pub struct Item {
@@ -33,6 +38,8 @@ pub enum Outcome {
     Done {
         sha256: String,
         size: u64,
+        /// Upload only: modification time of the content that was hashed and sent
+        mtime: Option<i64>,
     },
     Failed {
         reason: String,
@@ -241,6 +248,37 @@ fn strip_rates(line: &str) -> &str {
     s
 }
 
+/// What the file system reports about a file's content: if none of it changed between
+/// the checksum and the end of the upload, smbclient sent the bytes that were hashed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    ino: u64,
+    len: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+
+impl Stamp {
+    fn of(path: &Path) -> io::Result<Self> {
+        let m = std::fs::symlink_metadata(path)?;
+        Ok(Self {
+            ino: m.ino(),
+            len: m.len(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
+        })
+    }
+}
+
+/// Checksum of a file to upload, with its stamp. A file modified while it is hashed is
+/// reported as changed (`Ok(None)`): the checksum would describe no real version of it.
+fn hash_for_upload(path: &Path) -> io::Result<Option<(String, u64, Stamp)>> {
+    let before = Stamp::of(path)?;
+    let (sha256, size) = hash_file(path)?;
+    let after = Stamp::of(path)?;
+    Ok((before == after && size == after.len).then_some((sha256, size, after)))
+}
+
 /// Find the batch item confirmed by `putting file <L> as <\R> (...) (...)` (keyed by remote)
 /// or `getting file <\R> of size N as <L> (...) (...)` (keyed by local path)
 fn confirmed(line: &str, prefix: &str, pending: &HashMap<String, usize>) -> Option<usize> {
@@ -266,7 +304,7 @@ async fn upload_batch(shared: &Shared, client: &SmbClient, batch: Vec<usize>, la
     let hashes = tokio::task::spawn_blocking(move || {
         paths
             .iter()
-            .map(|p| hash_file(Path::new(p)))
+            .map(|p| hash_for_upload(Path::new(p)))
             .collect::<Vec<_>>()
     })
     .await
@@ -279,7 +317,8 @@ async fn upload_batch(shared: &Shared, client: &SmbClient, batch: Vec<usize>, la
         let item = &shared.items[i];
         match hash {
             Err(e) => shared.fail(i, format!("cannot read: {e}"), false, last),
-            Ok(h) => match (quote(&item.local), quote(&item.remote)) {
+            Ok(None) => shared.fail(i, CHANGED.into(), true, last),
+            Ok(Some(h)) => match (quote(&item.local), quote(&item.remote)) {
                 (Ok(l), Ok(r)) => {
                     script.push_str(&format!("put {l} {r}\n"));
                     pending.insert(smb_display_path(&item.remote), i);
@@ -296,10 +335,25 @@ async fn upload_batch(shared: &Shared, client: &SmbClient, batch: Vec<usize>, la
     let result = client
         .run_script_with(&script, |line| {
             if let Some(i) = confirmed(line, "putting file ", &pending)
-                && let Some((sha256, size)) = hashed.remove(&i)
+                && let Some((sha256, size, stamp)) = hashed.remove(&i)
             {
-                shared.record(i, Outcome::Done { sha256, size });
-                shared.advance(i);
+                // smbclient read the file after it was hashed: the upload only matches
+                // the checksum if the file did not change in between
+                match Stamp::of(Path::new(&shared.items[i].local)) {
+                    Ok(now) if now == stamp => {
+                        let mtime = Some(stamp.mtime.0);
+                        shared.record(
+                            i,
+                            Outcome::Done {
+                                sha256,
+                                size,
+                                mtime,
+                            },
+                        );
+                        shared.advance(i);
+                    }
+                    _ => shared.fail(i, CHANGED.into(), true, last),
+                }
             }
         })
         .await;
@@ -364,7 +418,11 @@ async fn download_batch(
         shared.record(
             i,
             match hash {
-                Ok((sha256, size)) => Outcome::Done { sha256, size },
+                Ok((sha256, size)) => Outcome::Done {
+                    sha256,
+                    size,
+                    mtime: None,
+                },
                 Err(e) => Outcome::Failed {
                     reason: format!("cannot read downloaded file: {e}"),
                     retryable: false,
@@ -439,6 +497,38 @@ mod tests {
         pending.insert("/tmp/r/g as h.txt".to_string(), 3);
         let line = "getting file \\t1\\s s\\f.txt of size 3 as /tmp/r/g as h.txt (30000.0 KiloBytes/sec) (average inf KiloBytes/sec)";
         assert_eq!(confirmed(line, "getting file ", &pending), Some(3));
+    }
+
+    #[test]
+    fn same_size_rewrite_after_hashing_is_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        std::fs::write(&path, b"version 1").unwrap();
+        let (sha256, size, stamp) = hash_for_upload(&path).unwrap().unwrap();
+        assert_eq!(size, 9);
+        assert_eq!(sha256, hash_file(&path).unwrap().0);
+        assert_eq!(Stamp::of(&path).unwrap(), stamp);
+
+        // Same size, new content, even with the old modification time put back:
+        // what smbclient would upload no longer matches the checksum.
+        let old_mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::fs::write(&path, b"version 2").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old_mtime)
+            .unwrap();
+        assert_ne!(Stamp::of(&path).unwrap(), stamp);
+
+        // Replaced by another file (editors save through a rename)
+        let tmp = dir.path().join("db.sqlite.new");
+        std::fs::write(&tmp, b"version 3").unwrap();
+        let replaced = Stamp::of(&path).unwrap();
+        std::fs::rename(&tmp, &path).unwrap();
+        assert_ne!(Stamp::of(&path).unwrap(), replaced);
+
+        assert!(hash_for_upload(&dir.path().join("gone")).is_err());
     }
 
     #[test]

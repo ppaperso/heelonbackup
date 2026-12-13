@@ -904,6 +904,29 @@ one in sorted order and skips the others instead of letting them overwrite it.
 Backups made before this check may show such files as `verification failed`
 (`missing on the NAS` or a wrong size).
 
+#### 9. File Changed During Backup
+
+**Message (failed entry):**
+
+<!-- markdownlint-disable MD013 -->
+
+```text
+changed during backup (still being written? close the application or exclude the file)
+```
+
+<!-- markdownlint-enable MD013 -->
+
+**Cause:** the file was modified between its checksum and the end of its upload,
+so the copy on the NAS would not match the checksum and could not be restored.
+HeelonBackup retries it once, then reports it as failed rather than keeping an
+unrestorable copy.
+
+**Solution:**
+
+- Close the application that writes the file (browser, mail client, database)
+  before the backup
+- Exclude files that are always being written, such as logs or caches
+
 ### Debug Mode
 
 For detailed troubleshooting, run HeelonBackup with debug logging:

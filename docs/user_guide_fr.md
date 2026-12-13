@@ -934,6 +934,30 @@ lieu de les laisser l'écraser.
 Les sauvegardes antérieures à ce contrôle peuvent signaler ces fichiers en
 `verification failed` (`missing on the NAS` ou taille incorrecte).
 
+#### 9. Fichier modifié pendant la sauvegarde
+
+**Message (entrée en échec) :**
+
+<!-- markdownlint-disable MD013 -->
+
+```text
+changed during backup (still being written? close the application or exclude the file)
+```
+
+<!-- markdownlint-enable MD013 -->
+
+**Cause :** le fichier a été modifié entre le calcul de son empreinte et la fin
+de son envoi : la copie sur le NAS ne correspondrait pas à l'empreinte et ne
+pourrait pas être restaurée. HeelonBackup réessaie une fois, puis le signale en
+échec plutôt que de garder une copie non restaurable.
+
+**Solution :**
+
+- Fermez l'application qui écrit le fichier (navigateur, messagerie, base de
+  données) avant la sauvegarde
+- Excluez les fichiers toujours en cours d'écriture, comme les journaux ou les
+  caches
+
 ### Mode Debug
 
 Pour un dépannage détaillé, exécutez HeelonBackup avec le logging debug :

@@ -309,12 +309,17 @@ async fn execute(
     };
     for (file, outcome) in report.files.iter().zip(transfer.outcomes()) {
         match outcome {
-            Some(Outcome::Done { sha256, size }) => manifest.add_file(
+            Some(Outcome::Done {
+                sha256,
+                size,
+                mtime,
+            }) => manifest.add_file(
                 file.key.clone(),
                 FileInfo {
                     size,
                     sha256,
-                    mtime: file.mtime,
+                    // the version that was sent, which may be newer than the scan
+                    mtime: mtime.or(file.mtime),
                     mode: Some(file.mode),
                 },
             ),
