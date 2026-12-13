@@ -267,6 +267,33 @@ should be excluded from the backup.
 }
 ```
 
+#### Default Exclusions
+
+A new configuration starts with these patterns. An existing configuration keeps
+its own list: add the ones you need to it.
+
+| Pattern | Why |
+| --- | --- |
+| `.cache`, `.thumbnails`, `.var/app/*/cache` | Caches |
+| `__pycache__`, `*.tmp` | Generated and temporary files |
+| `.local/share/Trash` | Trash |
+| `node_modules` | Reinstalled from the lock file |
+| `.local/share/gvfs-metadata` | Rewritten during the backup |
+| `.local/share/uv/python` | `uv python install` |
+| `.rustup/toolchains`, `.rustup/downloads` | `rustup toolchain install` |
+| `.nvm/versions` | `nvm install` |
+| `.npm/_cacache` | npm download cache |
+
+Whatever the configuration, folders containing a valid `CACHEDIR.TAG` (Cargo
+`target/`, `~/.cargo/registry`, …) and Python virtual environments are always
+skipped.
+
+Other large folders you may want to exclude, depending on your setup:
+`.vscode/extensions` (reinstalled by Settings Sync), `.local/share/uv/tools`
+(`uv tool install`), `.local/share/flatpak`. Keep
+`.local/share/containers` unless your containers hold no data of their own:
+volumes live there.
+
 #### Letter Case
 
 The NAS share ignores letter case. When two paths differ only by case (for

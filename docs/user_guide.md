@@ -1016,6 +1016,11 @@ HeelonBackup uses SHA-256 checksums to ensure data integrity:
    }
    ```
 
+   Toolchains reinstalled by their managers are good candidates
+   (`.local/share/uv/python`, `.rustup/toolchains`, `.nvm/versions`): see the
+   default exclusions in [the configuration guide](configuration.md#default-exclusions).
+   A new configuration includes them; an existing one keeps its own list.
+
 2. **Use max_file_size**: Skip files larger than a certain size:
 
    ```json

@@ -1052,6 +1052,13 @@ HeelonBackup utilise des checksums SHA-256 pour garantir l'intégrité des donn�
    }
    ```
 
+   Les chaînes d'outils réinstallées par leur gestionnaire sont de bons
+   candidats (`.local/share/uv/python`, `.rustup/toolchains`, `.nvm/versions`) :
+   voir les exclusions par défaut dans
+   [le guide de configuration](configuration.md#default-exclusions). Une
+   nouvelle configuration les contient ; une configuration existante garde sa
+   propre liste.
+
 2. **Utiliser max_file_size** : Ignorer les fichiers plus grands qu'une certaine
    taille :
 

@@ -447,6 +447,29 @@ mod tests {
     }
 
     #[test]
+    fn default_excludes_skip_reinstallable_toolchains_only() {
+        let ex = Excludes::new(&crate::config::BackupConfig::default().excludes).unwrap();
+        for excluded in [
+            "/home/u/.local/share/uv/python",
+            "/home/u/.local/share/gvfs-metadata",
+            "/home/u/.rustup/toolchains",
+            "/home/u/.rustup/downloads",
+            "/home/u/.nvm/versions",
+            "/home/u/.npm/_cacache",
+        ] {
+            assert!(ex.is_excluded(Path::new(excluded)), "{excluded}");
+        }
+        for kept in [
+            "/home/u/.local/share/uv/credentials",
+            "/home/u/.rustup/settings.toml",
+            "/home/u/.local/share/containers",
+            "/home/u/Documents/python",
+        ] {
+            assert!(!ex.is_excluded(Path::new(kept)), "{kept}");
+        }
+    }
+
+    #[test]
     fn single_file_source() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("doc.pdf");

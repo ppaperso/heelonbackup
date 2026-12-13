@@ -331,6 +331,14 @@ impl Default for BackupConfig {
                 ".thumbnails",
                 ".local/share/Trash",
                 ".var/app/*/cache",
+                // Volatile desktop metadata, rewritten while the backup runs
+                ".local/share/gvfs-metadata",
+                // Toolchains and runtimes reinstalled by their managers (uv, rustup, nvm, npm)
+                ".local/share/uv/python",
+                ".rustup/toolchains",
+                ".rustup/downloads",
+                ".nvm/versions",
+                ".npm/_cacache",
                 "node_modules",
                 "__pycache__",
                 "*.tmp",

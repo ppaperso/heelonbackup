@@ -168,7 +168,7 @@ Create the file `~/.config/heelonbackup/config.json`:
 | Option | Description | Default |
 | --- | --- | --- |
 | `sources` | Source directories to backup | `["/home"]` |
-| `excludes` | Exclusion patterns (glob patterns) | `[]` |
+| `excludes` | Exclusion patterns (glob patterns) | see below |
 | `max_file_size` | Maximum file size (0 = unlimited) | `0` |
 | `workers` | Number of parallel workers | CPU count |
 
@@ -181,6 +181,12 @@ project requirements. Patterns without `/` match a name at any depth in
 as `/home/user/.config/mozilla/firefox/*/storage/default/*/cache`. Keep the rest
 of `storage`: it can contain site data, not just caches. Close Firefox before
 backing up its profile to avoid inconsistent databases.
+
+A new configuration also excludes toolchains that their managers reinstall
+(`.local/share/uv/python`, `.rustup/toolchains`, `.nvm/versions`, …) and the
+volatile `.local/share/gvfs-metadata`; see
+[docs/configuration.md](docs/configuration.md#exclusion-patterns). An existing
+configuration keeps its own list: add these patterns to it if needed.
 
 The NAS share ignores letter case: when two paths differ only by case (for
 example `terminfo/E/Eterm` and `terminfo/e/eterm`), only the first one in sorted
