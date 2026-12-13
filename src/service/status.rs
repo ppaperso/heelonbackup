@@ -150,6 +150,9 @@ fn print_details(m: &BackupManifest, detailed: bool) {
         m.file_count,
         ui::bytes(m.total_size)
     );
+    if m.link_count > 0 {
+        ui::say!("  Links:       {} symbolic links", m.link_count);
+    }
     if let Some(d) = m.duration() {
         let rate = m
             .throughput()

@@ -195,7 +195,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
         request.dry_run,
     );
 
-    if report.files.is_empty() {
+    if report.files.is_empty() && report.links.is_empty() {
         if include_archives && request.dry_run {
             ui::say!(
                 "Only sealed archives are planned; their contents are not read during a dry run."
@@ -238,6 +238,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     );
     manifest.skipped_count = report.skipped.len() as u64;
     manifest.skipped = report.skipped.clone();
+    manifest.add_links(report.links.clone());
 
     // Backups of specific paths are partial: they must never trigger the deletion of full backups
     manifest.partial = !request.paths.is_empty();
@@ -503,6 +504,12 @@ fn print_scan_plan(
         ui::bytes(report.total_size),
         ui::duration(scanned_in)
     );
+    if !report.links.is_empty() {
+        ui::say!(
+            "  Links:           {} symbolic links (recorded, recreated on restore)",
+            report.links.len()
+        );
+    }
     if !report.skipped.is_empty() {
         ui::say!("  Skipped:         {}", report.skipped.len());
         for (reason, count) in report.skipped_by_reason() {
@@ -525,6 +532,9 @@ fn print_dry_run(report: &ScanReport, list: bool) {
     if list {
         for file in &report.files {
             ui::say!("  {}  ({})", file.key, ui::bytes(file.size));
+        }
+        for (key, target) in &report.links {
+            ui::say!("  {key} -> {target}  (symbolic link)");
         }
         if !report.skipped.is_empty() {
             ui::say!("Skipped:");
@@ -580,6 +590,9 @@ fn print_summary(m: &BackupManifest, target: &SmbTarget) {
             .map(|r| format!(" — {}", ui::rate(r)))
             .unwrap_or_default();
         ui::say!("  Duration:    {}{rate}", ui::duration(d));
+    }
+    if m.link_count > 0 {
+        ui::say!("  Links:       {} symbolic links recorded", m.link_count);
     }
     if m.verified && m.file_count > 0 {
         ui::say!("  Verified:    all saved files are present on the NAS with the right size");

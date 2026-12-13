@@ -83,8 +83,9 @@ heelonbackup backup [OPTIONS] [PATHS]...
 
 <!-- markdownlint-enable MD013 -->
 
-Missing configured sources and skipped files, including symbolic links, are
-reported as warnings (exit 2), including in a dry run. Intentional exclusion
+Symbolic links are not followed: each one is recorded in the manifest with its
+target, and `restore` recreates it. Missing configured sources and skipped files
+are reported as warnings (exit 2), including in a dry run. Intentional exclusion
 patterns are not counted as skipped. Retention never runs after an incomplete
 backup and counts only clean full backups toward its limit.
 
@@ -447,6 +448,9 @@ heelonbackup restore --dry-run
   are never restored)
 - Each file is restored atomically (temporary `.part` file, then rename)
 - Existing differing files are kept unless `--overwrite` is given
+- Symbolic links are recreated with their original target, after the files and
+  atomically; an existing directory is never replaced by a link. Backups made
+  before links were recorded contain none
 
 ---
 

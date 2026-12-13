@@ -83,9 +83,10 @@ fn backup_dry_run_warns_for_missing_sources_and_skipped_files() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("Skipped:         2"));
+    assert!(stdout.contains("Skipped:         1"));
     assert!(stdout.contains("cannot resolve configured source"));
-    assert!(stdout.contains("symbolic link (not followed)"));
+    assert!(stdout.contains("Links:           1 symbolic links"));
+    assert!(stdout.contains(&format!("{} -> file", source.join("link").display())));
     assert!(stdout.contains("Dry run completed with skipped entries"));
     assert!(!stdout.contains("Dry run OK"));
 }

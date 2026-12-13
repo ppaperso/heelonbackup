@@ -579,6 +579,8 @@ heelonbackup restore 20261007_143022 --target /home/user/restaure --overwrite --
 
 Remplacez `20261007_143022` par le nom de votre sauvegarde (horodatage). Sans
 `--target`, les fichiers sont restaurés à leurs emplacements absolus d'origine.
+Les liens symboliques sont recréés avec leur cible d'origine, même avec
+`--target` : une cible absolue pointe toujours vers l'emplacement d'origine.
 Dans la console interactive (`heelonbackup` sans sous-commande), un dry-run est
 toujours affiché d'abord et une confirmation explicite est requise avant toute
 écriture.

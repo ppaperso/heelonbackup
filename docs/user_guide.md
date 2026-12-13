@@ -562,7 +562,9 @@ heelonbackup restore 20261007_143022 --target /home/user/restored --overwrite --
 ```
 
 Replace `20261007_143022` with your backup name (timestamp). Without `--target`,
-files are restored to their original absolute locations. In the interactive
+files are restored to their original absolute locations. Symbolic links are
+recreated with their original target, even under `--target`: an absolute target
+still points to the original location. In the interactive
 console (`heelonbackup` without subcommand), a dry run is always shown first and
 an explicit confirmation is required before any write.
 

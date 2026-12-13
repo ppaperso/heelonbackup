@@ -53,6 +53,9 @@ pub struct ScannedFile {
 pub struct ScanReport {
     /// Files sorted by path, without duplicates
     pub files: Vec<ScannedFile>,
+    /// Symbolic links (manifest key -> target, as stored in the link). They are not
+    /// followed: the manifest records them and restore recreates them.
+    pub links: std::collections::BTreeMap<String, String>,
     pub skipped: Vec<FileIssue>,
     pub total_size: u64,
 }
@@ -250,7 +253,7 @@ impl ScanReport {
         max_file_size: u64,
     ) {
         if file_type.is_symlink() {
-            return self.skip(&path, "symbolic link (not followed)".into());
+            return self.record_link(path);
         }
         if !file_type.is_file() {
             return self.skip(&path, "special file (socket, FIFO or device)".into());
@@ -280,19 +283,25 @@ impl ScanReport {
         });
     }
 
+    /// Record a symbolic link with its target, without following it
+    fn record_link(&mut self, path: PathBuf) {
+        let Some(key) = key_of(&path) else {
+            return self.skip(&path, UNSUPPORTED_NAME.into());
+        };
+        match fs::read_link(&path) {
+            Ok(target) => match target.into_os_string().into_string() {
+                Ok(target) => {
+                    self.links.insert(key, target);
+                }
+                Err(_) => self.skip(&path, "symbolic link target is not valid UTF-8".into()),
+            },
+            Err(e) => self.skip(&path, format!("cannot read symbolic link: {e}")),
+        }
+    }
+
     /// Skipped entries grouped by reason, most frequent first
     pub fn skipped_by_reason(&self) -> Vec<(String, usize)> {
-        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
-        for issue in &self.skipped {
-            let reason = issue.reason.split(':').next().unwrap_or(&issue.reason);
-            *counts.entry(reason).or_default() += 1;
-        }
-        let mut grouped: Vec<(String, usize)> = counts
-            .into_iter()
-            .map(|(r, n)| (r.to_string(), n))
-            .collect();
-        grouped.sort_by_key(|g| std::cmp::Reverse(g.1));
-        grouped
+        crate::storage::backup_manifest::issues_by_reason(&self.skipped)
     }
 }
 
@@ -403,8 +412,14 @@ mod tests {
         assert_eq!(names, vec!["one.txt", "two.txt"]);
         assert_eq!(report.total_size, 3);
         let reasons: Vec<&str> = report.skipped.iter().map(|s| s.reason.as_str()).collect();
-        assert_eq!(reasons.len(), 3, "{reasons:?}");
-        assert!(reasons.contains(&"symbolic link (not followed)"));
+        assert_eq!(reasons.len(), 2, "{reasons:?}");
+        assert_eq!(
+            report.links,
+            std::collections::BTreeMap::from([(
+                root.join("link").to_str().unwrap().to_string(),
+                root.join("two.txt").to_str().unwrap().to_string()
+            )])
+        );
         assert!(reasons.contains(&"larger than backup.max_file_size"));
         assert!(reasons.contains(&UNSUPPORTED_NAME));
     }
