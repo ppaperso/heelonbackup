@@ -351,6 +351,13 @@ rétention ne s'applique pas après un backup incomplet ; seuls les backups
 complets sans erreur comptent dans sa limite. Une vérification approfondie
 contrôle les empreintes des fichiers sauvegardés, pas ceux jamais sauvegardés.
 
+Le bilan final regroupe les éléments ignorés par motif et les échecs par motif et
+par dossier (par exemple `131 × verification failed: missing on the NAS — in
+/home/user/.local/share/uv/…`) : le dossier à exclure saute aux yeux. Quand la
+rétention ne s'applique pas, le bilan dit pourquoi et combien de sauvegardes, de
+quelle taille totale, le NAS conserve désormais. Les liens symboliques sont
+enregistrés, pas ignorés.
+
 ### Sceller les sources sensibles
 
 SMB3 chiffre le transport, pas les fichiers stockés sur le NAS. Configurez les
@@ -579,6 +586,8 @@ heelonbackup restore 20261007_143022 --target /home/user/restaure --overwrite --
 
 Remplacez `20261007_143022` par le nom de votre sauvegarde (horodatage). Sans
 `--target`, les fichiers sont restaurés à leurs emplacements absolus d'origine.
+Les liens symboliques sont recréés avec leur cible d'origine, même avec
+`--target` : une cible absolue pointe toujours vers l'emplacement d'origine.
 Dans la console interactive (`heelonbackup` sans sous-commande), un dry-run est
 toujours affiché d'abord et une confirmation explicite est requise avant toute
 écriture.
@@ -934,6 +943,30 @@ lieu de les laisser l'écraser.
 Les sauvegardes antérieures à ce contrôle peuvent signaler ces fichiers en
 `verification failed` (`missing on the NAS` ou taille incorrecte).
 
+#### 9. Fichier modifié pendant la sauvegarde
+
+**Message (entrée en échec) :**
+
+<!-- markdownlint-disable MD013 -->
+
+```text
+changed during backup (still being written? close the application or exclude the file)
+```
+
+<!-- markdownlint-enable MD013 -->
+
+**Cause :** le fichier a été modifié entre le calcul de son empreinte et la fin
+de son envoi : la copie sur le NAS ne correspondrait pas à l'empreinte et ne
+pourrait pas être restaurée. HeelonBackup réessaie une fois, puis le signale en
+échec plutôt que de garder une copie non restaurable.
+
+**Solution :**
+
+- Fermez l'application qui écrit le fichier (navigateur, messagerie, base de
+  données) avant la sauvegarde
+- Excluez les fichiers toujours en cours d'écriture, comme les journaux ou les
+  caches
+
 ### Mode Debug
 
 Pour un dépannage détaillé, exécutez HeelonBackup avec le logging debug :
@@ -1005,11 +1038,15 @@ Cela chiffrera toutes les données transmises entre votre ordinateur et le NAS.
 
 ### Intégrité des Données
 
-HeelonBackup utilise des checksums SHA-256 pour garantir l'intégrité des données
-:
+HeelonBackup utilise des checksums SHA-256 pour garantir l'intégrité des
+données :
 
-- Chaque fichier est haché avant le transfert
+- Chaque fichier est haché avant le transfert ; un fichier modifié entre le
+  calcul de son checksum et la fin de son envoi est réessayé, puis signalé en
+  échec
 - Les checksums sont stockés dans le manifest de sauvegarde
+- Le manifest est envoyé sous un nom temporaire, puis renommé : un envoi
+  interrompu ne laisse jamais de manifest tronqué
 - Les fichiers peuvent être vérifiés après le transfert
 - La vérification approfondie télécharge et re-hache les fichiers
 

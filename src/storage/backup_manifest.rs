@@ -104,6 +104,13 @@ pub struct BackupManifest {
     /// Absolute local path -> file information
     #[serde(default)]
     pub files: BTreeMap<String, FileInfo>,
+    /// Number of symbolic links recorded (kept in summaries, unlike `links`)
+    #[serde(default)]
+    pub link_count: u64,
+    /// Absolute local path of each symbolic link -> its target. Links are not uploaded:
+    /// restore recreates them from this list. Absent from manifests older than links.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub links: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     /// Backup of specific paths given on the command line (not the configured sources)
@@ -130,6 +137,21 @@ pub fn encode_remote_name(path: &str) -> String {
             c => c,
         })
         .collect()
+}
+
+/// Issues grouped by reason (the text before the first `:`), most frequent first
+pub fn issues_by_reason(issues: &[FileIssue]) -> Vec<(String, usize)> {
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for issue in issues {
+        let reason = issue.reason.split(':').next().unwrap_or(&issue.reason);
+        *counts.entry(reason).or_default() += 1;
+    }
+    let mut grouped: Vec<(String, usize)> = counts
+        .into_iter()
+        .map(|(r, n)| (r.to_string(), n))
+        .collect();
+    grouped.sort_by_key(|g| std::cmp::Reverse(g.1));
+    grouped
 }
 
 /// Name of a new backup directory
@@ -171,6 +193,8 @@ impl BackupManifest {
             failed: Vec::new(),
             skipped: Vec::new(),
             files: BTreeMap::new(),
+            link_count: 0,
+            links: BTreeMap::new(),
             notes: None,
             partial: false,
             verified: false,
@@ -195,6 +219,11 @@ impl BackupManifest {
         self.file_count += 1;
         self.total_size += info.size;
         self.files.insert(key, info);
+    }
+
+    pub fn add_links(&mut self, links: BTreeMap<String, String>) {
+        self.link_count = links.len() as u64;
+        self.links = links;
     }
 
     pub fn add_failure(&mut self, path: String, reason: String) {
@@ -241,6 +270,7 @@ impl BackupManifest {
     pub fn summary(&self) -> Self {
         Self {
             files: BTreeMap::new(),
+            links: BTreeMap::new(),
             failed: self.failed.iter().take(SUMMARY_ISSUES).cloned().collect(),
             skipped: self.skipped.iter().take(SUMMARY_ISSUES).cloned().collect(),
             ..self.clone()
@@ -453,6 +483,26 @@ mod tests {
         skipped.file_count = 0;
         skipped.finish();
         assert_eq!(skipped.status, BackupStatus::Failed);
+    }
+
+    #[test]
+    fn links_stay_in_the_manifest_and_only_their_count_in_summaries() {
+        let mut m = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        m.add_links(BTreeMap::from([("/a/link".into(), "target".into())]));
+        let full = serde_json::to_value(&m).unwrap();
+        assert_eq!(full["links"]["/a/link"], "target");
+        assert_eq!(full["link_count"], 1);
+        let summary = serde_json::to_value(m.summary()).unwrap();
+        assert!(summary.get("links").is_none());
+        assert_eq!(summary["link_count"], 1);
+
+        // manifests written before links were recorded still load
+        let mut legacy = full;
+        legacy.as_object_mut().unwrap().remove("links");
+        legacy.as_object_mut().unwrap().remove("link_count");
+        let legacy: BackupManifest = serde_json::from_value(legacy).unwrap();
+        assert!(legacy.links.is_empty());
+        assert_eq!(legacy.link_count, 0);
     }
 
     #[test]

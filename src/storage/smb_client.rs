@@ -305,8 +305,24 @@ impl SmbClient {
         }
     }
 
-    /// Upload a small in-memory file (manifests)
+    /// Upload a small in-memory file (manifests) so that `remote` is never left
+    /// truncated: the content goes to `<remote>.tmp` first, and only a confirmed upload
+    /// replaces `remote`, in a second session. One session would not do: smbclient
+    /// runs the next commands even after a failed `put`, and would delete the old file.
     pub async fn upload_bytes(&self, remote: &str, content: &[u8]) -> Result<()> {
+        let partial = format!("{remote}.tmp");
+        self.put_bytes(&partial, content).await?;
+        let out = self.run_script(&replace_script(&partial, remote)?).await?;
+        match replace_errors(&out).next() {
+            Some(err) => Err(BackupError::SmbProtocol(format!(
+                "cannot replace {remote}: {err}"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// Upload a small in-memory file directly to `remote`
+    async fn put_bytes(&self, remote: &str, content: &[u8]) -> Result<()> {
         let tmp = tempfile::NamedTempFile::new()
             .map_err(|e| BackupError::io("cannot create temporary file", e))?;
         std::fs::write(tmp.path(), content)
@@ -387,6 +403,21 @@ impl SmbClient {
             None => Ok(()),
         }
     }
+}
+
+/// Script replacing `remote` with the already uploaded `partial`
+fn replace_script(partial: &str, remote: &str) -> Result<String> {
+    Ok(format!(
+        "del {remote}\nrename {partial} {remote}\n",
+        remote = quote(remote)?,
+        partial = quote(partial)?
+    ))
+}
+
+/// Errors of a [`replace_script`] session; `remote` not existing yet is fine
+fn replace_errors(out: &ScriptOutput) -> impl Iterator<Item = &str> {
+    out.errors()
+        .filter(|l| !(is_not_found(l) && !l.contains("renaming")))
 }
 
 fn is_not_found(line: &str) -> bool {
@@ -610,6 +641,29 @@ mod tests {
         assert_eq!(files.size("b/data/terminfo/E/Eterm"), Some(2224));
         assert_eq!(files.size("b/data/terminfo/E"), None);
         assert_eq!(files.size("b/data/terminfo/e/elks"), None);
+    }
+
+    #[test]
+    fn manifests_are_replaced_only_from_a_confirmed_upload() {
+        assert_eq!(
+            replace_script("b/n/manifest.json.tmp", "b/n/manifest.json").unwrap(),
+            "del \"b/n/manifest.json\"\nrename \"b/n/manifest.json.tmp\" \"b/n/manifest.json\"\n"
+        );
+        let out = |stdout: &str| ScriptOutput {
+            stdout: stdout.into(),
+            stderr: String::new(),
+            success: true,
+        };
+        // first upload: nothing to delete
+        let first = out("NT_STATUS_NO_SUCH_FILE listing \\b\\n\\manifest.json\n");
+        assert_eq!(replace_errors(&first).count(), 0);
+        // the partial upload vanished: the rename must fail loudly
+        let lost = out(
+            "NT_STATUS_OBJECT_NAME_NOT_FOUND renaming files \\b\\n\\manifest.json.tmp -> \\b\\n\\manifest.json\n",
+        );
+        assert_eq!(replace_errors(&lost).count(), 1);
+        let denied = out("NT_STATUS_ACCESS_DENIED deleting remote file \\b\\n\\manifest.json\n");
+        assert_eq!(replace_errors(&denied).count(), 1);
     }
 
     #[test]

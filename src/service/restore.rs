@@ -104,6 +104,78 @@ fn classify(dest: &Path, info: &FileInfo, overwrite: bool) -> (Action, Option<St
     }
 }
 
+/// A symbolic link to recreate (links are restored after the files)
+struct PlannedLink<'a> {
+    key: &'a str,
+    target: &'a str,
+    dest: PathBuf,
+    action: Action,
+    problem: Option<String>,
+}
+
+fn classify_link(dest: &Path, target: &str, overwrite: bool) -> (Action, Option<String>) {
+    match fs::symlink_metadata(dest) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Action::Create, None),
+        Err(e) => (
+            Action::Blocked,
+            Some(format!("cannot check destination: {e}")),
+        ),
+        Ok(meta) if meta.is_dir() => (
+            Action::Blocked,
+            Some("a directory exists at the destination".into()),
+        ),
+        Ok(meta)
+            if meta.is_symlink() && fs::read_link(dest).is_ok_and(|t| t.as_os_str() == target) =>
+        {
+            (Action::Identical, None)
+        }
+        Ok(_) if overwrite => (Action::Overwrite, None),
+        Ok(_) => (Action::Conflict, None),
+    }
+}
+
+fn plan_links<'a>(
+    manifest: &'a BackupManifest,
+    request: &RestoreRequest,
+    target: Option<&Path>,
+) -> Vec<PlannedLink<'a>> {
+    manifest
+        .links
+        .iter()
+        .filter(|(key, _)| matches_prefix(key, &request.paths))
+        .map(|(key, link_target)| {
+            let dest = destination(key, target);
+            let (action, problem) = if is_valid_key(key) {
+                classify_link(&dest, link_target, request.overwrite)
+            } else {
+                (Action::Blocked, Some("unsafe path in manifest".to_string()))
+            };
+            PlannedLink {
+                key,
+                target: link_target,
+                dest,
+                action,
+                problem,
+            }
+        })
+        .collect()
+}
+
+/// Create the link next to its destination, then rename it into place: an existing
+/// file or link is replaced atomically, a directory never is.
+fn restore_link(idx: usize, link: &PlannedLink<'_>) -> std::result::Result<(), String> {
+    let parent = link.dest.parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(parent).map_err(|e| format!("cannot create folder: {e}"))?;
+    let part = parent.join(format!(".heelonbackup-link-{idx}.part"));
+    let _ = fs::remove_file(&part);
+    std::os::unix::fs::symlink(link.target, &part)
+        .map_err(|e| format!("cannot create symbolic link: {e}"))?;
+    fs::rename(&part, &link.dest).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("cannot move symbolic link into place: {e}")
+    })
+}
+
 fn first_existing_ancestor(path: &Path) -> Option<&Path> {
     path.ancestors()
         .skip(1)
@@ -191,7 +263,8 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
         .iter()
         .filter(|(k, _)| matches_prefix(k, &request.paths))
         .collect();
-    if selected.is_empty() {
+    let mut links = plan_links(&manifest, &request, target.as_deref());
+    if selected.is_empty() && links.is_empty() {
         return Err(BackupError::BackupNotFound(format!(
             "no file of backup {} matches {}",
             manifest.name,
@@ -199,10 +272,14 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
         )));
     }
 
-    let spinner = ui::spinner("Checking the backup on the NAS...");
-    let listing = client.list(&manifest.data_dir(), true).await;
-    spinner.finish_and_clear();
-    let remote_files = RemoteFiles::new(listing?);
+    let remote_files = if selected.is_empty() {
+        RemoteFiles::default()
+    } else {
+        let spinner = ui::spinner("Checking the backup on the NAS...");
+        let listing = client.list(&manifest.data_dir(), true).await;
+        spinner.finish_and_clear();
+        RemoteFiles::new(listing?)
+    };
 
     let mut plan: Vec<Planned<'_>> = selected
         .into_iter()
@@ -234,19 +311,26 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
     let (space_problems, space_ok) = check_destinations(&mut plan);
     print_free_space_ok(&space_ok);
     print_plan(&plan, &manifest, request.list);
+    print_links_plan(&links, request.list);
     print_space_problems(&space_problems);
 
     let to_restore: Vec<&Planned<'_>> = plan
         .iter()
         .filter(|p| matches!(p.action, Action::Create | Action::Overwrite))
         .collect();
-    let blocked = plan.iter().filter(|p| p.action == Action::Blocked).count();
-    let conflicts = plan.iter().filter(|p| p.action == Action::Conflict).count();
+    links.retain(|l| l.action != Action::Identical);
+    let link_count = |a: Action| links.iter().filter(|l| l.action == a).count();
+    let links_to_restore = link_count(Action::Create) + link_count(Action::Overwrite);
+    let blocked =
+        plan.iter().filter(|p| p.action == Action::Blocked).count() + link_count(Action::Blocked);
+    let conflicts =
+        plan.iter().filter(|p| p.action == Action::Conflict).count() + link_count(Action::Conflict);
     let identical = plan
         .iter()
         .filter(|p| p.action == Action::Identical)
         .count();
-    let nothing_possible = to_restore.is_empty() && identical == 0 && blocked > 0;
+    let nothing_possible =
+        to_restore.is_empty() && links_to_restore == 0 && identical == 0 && blocked > 0;
 
     if request.dry_run {
         return Ok(print_dry_run_result(
@@ -259,7 +343,7 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
     if !space_problems.is_empty() {
         return Err(BackupError::InvalidPath(space_problems.join("; ")));
     }
-    if to_restore.is_empty() {
+    if to_restore.is_empty() && links_to_restore == 0 {
         print_nothing_to_restore();
         return Ok(match (nothing_possible, blocked + conflicts) {
             (true, _) => Exit::Failure,
@@ -268,7 +352,17 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
         });
     }
 
-    execute(config, &client, &manifest, &to_restore, blocked, conflicts).await
+    links.retain(|l| matches!(l.action, Action::Create | Action::Overwrite));
+    execute(
+        config,
+        &client,
+        &manifest,
+        &to_restore,
+        &links,
+        blocked,
+        conflicts,
+    )
+    .await
 }
 
 async fn execute(
@@ -276,6 +370,7 @@ async fn execute(
     client: &SmbClient,
     manifest: &BackupManifest,
     to_restore: &[&Planned<'_>],
+    links: &[PlannedLink<'_>],
     blocked: usize,
     conflicts: usize,
 ) -> Result<Exit> {
@@ -347,9 +442,21 @@ async fn execute(
         }
     }
 
+    // Links last: no file above is ever written through a link restored here
+    let mut restored_links = 0u64;
+    if !interrupted {
+        for (idx, link) in links.iter().enumerate() {
+            match restore_link(idx, link) {
+                Ok(()) => restored_links += 1,
+                Err(reason) => failures.push((link.dest.display().to_string(), reason)),
+            }
+        }
+    }
+
     print_restore_summary(
         restored,
         restored_bytes,
+        restored_links,
         started.elapsed(),
         conflicts,
         blocked,
@@ -361,7 +468,7 @@ async fn execute(
         Exit::Interrupted
     } else if failures.is_empty() && blocked == 0 {
         Exit::Success
-    } else if restored > 0 {
+    } else if restored + restored_links > 0 {
         Exit::Warnings
     } else {
         Exit::Failure
@@ -501,6 +608,53 @@ fn print_plan(plan: &[Planned<'_>], manifest: &BackupManifest, list: bool) {
     }
 }
 
+/// Symbolic links of the plan: counts per action, then optionally every link
+fn print_links_plan(links: &[PlannedLink<'_>], list: bool) {
+    if links.is_empty() {
+        return;
+    }
+    let count = |a: Action| links.iter().filter(|l| l.action == a).count();
+    let mut parts = vec![format!(
+        "{} to recreate",
+        count(Action::Create) + count(Action::Overwrite)
+    )];
+    for (action, label) in [
+        (Action::Identical, "already present"),
+        (Action::Conflict, "differ and will be kept"),
+        (Action::Blocked, "cannot be restored"),
+    ] {
+        if count(action) > 0 {
+            parts.push(format!("{} {label}", count(action)));
+        }
+    }
+    ui::say!("  Links:           {}", parts.join(", "));
+    if !list {
+        let blocked: Vec<_> = links
+            .iter()
+            .filter(|l| l.action == Action::Blocked)
+            .collect();
+        ui::print_limited(&blocked, 10, |l| {
+            format!("{}: {}", l.key, l.problem.as_deref().unwrap_or("?"))
+        });
+        return;
+    }
+    for l in links {
+        let label = match l.action {
+            Action::Create => "link     ",
+            Action::Overwrite => "overwrite",
+            Action::Identical => "identical",
+            Action::Conflict => "conflict ",
+            Action::Blocked => "BLOCKED  ",
+        };
+        let problem = l
+            .problem
+            .as_deref()
+            .map(|r| format!("  ({r})"))
+            .unwrap_or_default();
+        ui::say!("    {label} {} -> {}{problem}", l.dest.display(), l.target);
+    }
+}
+
 /// Blocking free-space problems, then the closing rule
 fn print_space_problems(problems: &[String]) {
     for problem in problems {
@@ -540,6 +694,7 @@ fn print_nothing_to_restore() {
 fn print_restore_summary(
     restored: u64,
     restored_bytes: u64,
+    restored_links: u64,
     elapsed: Duration,
     conflicts: usize,
     blocked: usize,
@@ -550,7 +705,7 @@ fn print_restore_summary(
         ("⏹", "Restore interrupted")
     } else if failures.is_empty() && blocked == 0 {
         ("✅", "Restore completed successfully")
-    } else if restored > 0 {
+    } else if restored + restored_links > 0 {
         ("⚠️", "Restore completed with errors")
     } else {
         ("❌", "Restore FAILED")
@@ -562,6 +717,9 @@ fn print_restore_summary(
         "  Restored:        {restored} files ({}), checksums verified",
         ui::bytes(restored_bytes)
     );
+    if restored_links > 0 {
+        ui::say!("  Links:           {restored_links} symbolic links recreated");
+    }
     ui::say!("  Duration:        {}", ui::duration(elapsed));
     if conflicts > 0 {
         ui::say!("  Kept (conflict): {conflicts}");
@@ -597,6 +755,77 @@ mod tests {
         assert!(matches_prefix("/home/u/Docs", &p));
         assert!(!matches_prefix("/home/u/Docs2/a.txt", &p));
         assert!(matches_prefix("/x", &[]));
+    }
+
+    #[test]
+    fn links_are_planned_and_recreated_without_replacing_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("restore");
+        let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        manifest.add_links(BTreeMap::from([
+            ("/home/u/bin/tool".to_string(), "../apps/tool".to_string()),
+            ("/home/u/same".to_string(), "target".to_string()),
+            ("/home/u/file".to_string(), "/etc/hosts".to_string()),
+            ("/home/u/dir".to_string(), "elsewhere".to_string()),
+            ("/home/u/../escape".to_string(), "x".to_string()),
+            ("/other/link".to_string(), "y".to_string()),
+        ]));
+        let home = root.join("home/u");
+        fs::create_dir_all(home.join("dir")).unwrap();
+        std::os::unix::fs::symlink("target", home.join("same")).unwrap();
+        fs::write(home.join("file"), b"regular").unwrap();
+
+        let request = RestoreRequest {
+            paths: vec!["/home/u".into()],
+            ..Default::default()
+        };
+        let plan = plan_links(&manifest, &request, Some(&root));
+        let action = |key: &str| plan.iter().find(|l| l.key == key).unwrap().action;
+        assert_eq!(plan.len(), 5, "/other/link is outside the requested paths");
+        assert_eq!(action("/home/u/bin/tool"), Action::Create);
+        assert_eq!(action("/home/u/same"), Action::Identical);
+        assert_eq!(action("/home/u/file"), Action::Conflict);
+        assert_eq!(action("/home/u/dir"), Action::Blocked);
+        assert_eq!(action("/home/u/../escape"), Action::Blocked);
+
+        let overwrite = RestoreRequest {
+            overwrite: true,
+            ..request
+        };
+        let plan = plan_links(&manifest, &overwrite, Some(&root));
+        for (idx, link) in plan
+            .iter()
+            .filter(|l| matches!(l.action, Action::Create | Action::Overwrite))
+            .enumerate()
+        {
+            restore_link(idx, link).unwrap();
+        }
+        assert_eq!(
+            fs::read_link(home.join("bin/tool")).unwrap(),
+            PathBuf::from("../apps/tool")
+        );
+        assert_eq!(
+            fs::read_link(home.join("file")).unwrap(),
+            PathBuf::from("/etc/hosts")
+        );
+        assert!(home.join("dir").is_dir());
+        assert!(
+            fs::read_dir(home.join("bin")).unwrap().all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".part")),
+            "no temporary link may be left behind"
+        );
+        // restoring again finds everything in place
+        let again = plan_links(&manifest, &overwrite, Some(&root));
+        assert_eq!(
+            again
+                .iter()
+                .filter(|l| l.action == Action::Identical)
+                .count(),
+            3
+        );
     }
 
     #[test]

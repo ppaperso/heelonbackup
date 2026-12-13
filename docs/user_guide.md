@@ -344,6 +344,12 @@ are not counted as skipped. Retention is not applied after an incomplete backup;
 only clean full backups count toward the retention limit. A deep verification
 checks the hashes of saved files but cannot check files that were never saved.
 
+The final report groups skipped entries by reason and failed files by reason and
+folder (for example `131 × verification failed: missing on the NAS — in
+/home/user/.local/share/uv/…`), so the folder to exclude stands out. When
+retention is not applied, the report says why and how many backups, of what
+total size, the NAS now holds. Symbolic links are recorded, not skipped.
+
 ### Sealing Sensitive Sources
 
 SMB3 encrypts transport, not files stored on the NAS. Configure
@@ -562,7 +568,9 @@ heelonbackup restore 20261007_143022 --target /home/user/restored --overwrite --
 ```
 
 Replace `20261007_143022` with your backup name (timestamp). Without `--target`,
-files are restored to their original absolute locations. In the interactive
+files are restored to their original absolute locations. Symbolic links are
+recreated with their original target, even under `--target`: an absolute target
+still points to the original location. In the interactive
 console (`heelonbackup` without subcommand), a dry run is always shown first and
 an explicit confirmation is required before any write.
 
@@ -904,6 +912,29 @@ one in sorted order and skips the others instead of letting them overwrite it.
 Backups made before this check may show such files as `verification failed`
 (`missing on the NAS` or a wrong size).
 
+#### 9. File Changed During Backup
+
+**Message (failed entry):**
+
+<!-- markdownlint-disable MD013 -->
+
+```text
+changed during backup (still being written? close the application or exclude the file)
+```
+
+<!-- markdownlint-enable MD013 -->
+
+**Cause:** the file was modified between its checksum and the end of its upload,
+so the copy on the NAS would not match the checksum and could not be restored.
+HeelonBackup retries it once, then reports it as failed rather than keeping an
+unrestorable copy.
+
+**Solution:**
+
+- Close the application that writes the file (browser, mail client, database)
+  before the backup
+- Exclude files that are always being written, such as logs or caches
+
 ### Debug Mode
 
 For detailed troubleshooting, run HeelonBackup with debug logging:
@@ -976,8 +1007,11 @@ This encrypts all data transmitted between your computer and the NAS.
 
 HeelonBackup uses SHA-256 checksums to ensure data integrity:
 
-- Each file is hashed before transfer
+- Each file is hashed before transfer; a file modified between its checksum and
+  the end of its upload is retried, then reported as failed
 - Checksums are stored in the backup manifest
+- The manifest is uploaded under a temporary name and only then renamed: an
+  interrupted upload never leaves a truncated manifest
 - Files can be verified after transfer
 - Deep verification downloads and re-hashes files
 
