@@ -29,17 +29,45 @@ via SMB.
   created automatically before backup (CLI `seal`, console `e`). See
   [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
 
-### Release notes — 0.3.3 (unreleased)
+### Release notes — 0.4.0
 
-- Check configuration fields and show the status of each sealed source and
-  archive, without accessing the NAS or keyring.
+Includes the changes prepared for 0.3.2 and 0.3.3, which were not released.
 
-### Release notes — 0.3.2 (unreleased)
+Backups you can restore:
 
+- Symbolic links are recorded with their target and recreated on restore,
+  instead of being skipped. They no longer make every full backup incomplete,
+  so retention removes old backups again.
+- A file modified between its checksum and the end of its upload is retried,
+  then reported as failed, instead of being kept as a copy that restore would
+  refuse.
+- Manifests are uploaded under a temporary name, then renamed: an interrupted
+  upload never leaves a truncated manifest.
+- The NAS share ignores letter case: paths that differ only by case are
+  reported as skipped instead of overwriting each other, and verification no
+  longer reports their folder as missing.
+
+Clearer reports and configuration:
+
+- The backup report groups skipped entries by reason, and failed files by
+  reason and folder. When retention is not applied, it says why and how much
+  the backups take on the NAS.
+- New configurations exclude reinstallable toolchains (`uv`, `rustup`, `nvm`,
+  npm cache) and volatile GNOME metadata. Existing configurations keep their
+  own list: see the [default exclusions](docs/configuration.md#default-exclusions).
 - Edit common NAS, backup and storage settings in the interactive console,
   with validation and confirmation before saving.
+- Check configuration fields and show the status of each sealed source and
+  archive, without accessing the NAS or keyring.
 - Report skipped files and missing configured sources as warnings; retain older
   backups when the new backup is incomplete.
+
+Dependencies: fixes RustSec advisories in `serde_json` and `p521`; uses the
+published `age` 0.13.0 instead of a pinned revision (the i18n crates stay
+pinned until their TOML migration is released).
+
+Manifests gain optional `links` and `link_count` fields; older manifests and
+summaries still load.
 
 ### Release notes — 0.3.1
 
