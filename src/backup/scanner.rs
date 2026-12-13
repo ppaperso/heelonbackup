@@ -13,6 +13,11 @@ use tracing::debug;
 pub const UNSUPPORTED_NAME: &str =
     "name is not valid UTF-8 or contains a quote, backslash or control character";
 
+/// Skip reason for a path that the case-insensitive NAS share cannot tell apart from
+/// another one; the kept path follows after `: `
+pub const CASE_COLLISION: &str =
+    "same path as another file except for letter case (the NAS ignores case)";
+
 /// Header of a `CACHEDIR.TAG` file (https://bford.info/cachedir/), written by Cargo
 /// in `target/` and by other tools in their cache folders
 const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
@@ -198,6 +203,7 @@ pub fn scan(
     // Overlapping sources (e.g. ~ and ~/Documents) must not upload files twice
     report.files.sort_unstable_by(|a, b| a.key.cmp(&b.key));
     report.files.dedup_by(|a, b| a.key == b.key);
+    report.skip_case_collisions();
     report.total_size = report.files.iter().map(|f| f.size).sum();
     progress(report.files.len() as u64, report.total_size);
     report
@@ -210,6 +216,30 @@ impl ScanReport {
             path: path.to_string_lossy().into_owned(),
             reason,
         });
+    }
+
+    /// Skip files whose path differs from an earlier one only by letter case.
+    ///
+    /// The NAS share is case-insensitive: uploading both `E/Eterm` and `e/eterm`
+    /// would make the second overwrite the first. Keeping the first path in sorted
+    /// order makes the choice stable from one backup to the next.
+    fn skip_case_collisions(&mut self) {
+        let mut seen = std::collections::HashMap::<String, String>::new();
+        let mut collisions = Vec::new();
+        self.files
+            .retain(|file| match seen.entry(file.key.to_lowercase()) {
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(file.key.clone());
+                    true
+                }
+                std::collections::hash_map::Entry::Occupied(kept) => {
+                    collisions.push((file.path.clone(), kept.get().clone()));
+                    false
+                }
+            });
+        for (path, kept) in collisions {
+            self.skip(&path, format!("{CASE_COLLISION}: {kept}"));
+        }
     }
 
     fn consider(
@@ -377,6 +407,43 @@ mod tests {
         assert!(reasons.contains(&"symbolic link (not followed)"));
         assert!(reasons.contains(&"larger than backup.max_file_size"));
         assert!(reasons.contains(&UNSUPPORTED_NAME));
+    }
+
+    #[test]
+    fn paths_differing_only_by_case_keep_the_first_and_skip_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("terminfo/E")).unwrap();
+        fs::create_dir_all(root.join("terminfo/e")).unwrap();
+        fs::write(root.join("terminfo/E/Eterm"), vec![0u8; 2224]).unwrap();
+        fs::write(root.join("terminfo/e/eterm"), vec![0u8; 908]).unwrap();
+        fs::write(root.join("terminfo/e/ecma+color"), b"ok").unwrap();
+
+        let report = scan(&[root.to_path_buf()], &excludes(&[]), 0, &|_, _| {});
+
+        let kept: Vec<_> = report.files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(
+            kept,
+            vec![
+                root.join("terminfo/E/Eterm"),
+                root.join("terminfo/e/ecma+color")
+            ]
+        );
+        assert_eq!(report.total_size, 2226);
+        assert_eq!(report.skipped.len(), 1);
+        let issue = &report.skipped[0];
+        assert_eq!(issue.path, root.join("terminfo/e/eterm").to_str().unwrap());
+        assert_eq!(
+            issue.reason,
+            format!(
+                "{CASE_COLLISION}: {}",
+                root.join("terminfo/E/Eterm").display()
+            )
+        );
+        assert_eq!(
+            report.skipped_by_reason(),
+            vec![(CASE_COLLISION.to_string(), 1)]
+        );
     }
 
     #[test]

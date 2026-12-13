@@ -911,6 +911,29 @@ error: SMB operation failed: NT_STATUS_DISK_FULL
 - Vérifiez si la politique de rétention fonctionne correctement
 - Supprimez manuellement les anciennes sauvegardes si nécessaire
 
+#### 8. Fichiers ne différant que par la casse
+
+**Message (entrée ignorée) :**
+
+```text
+same path as another file except for letter case (the NAS ignores case): …
+```
+
+**Cause :** le partage du NAS ne distingue pas majuscules et minuscules :
+`terminfo/E/Eterm` et `terminfo/e/eterm` y seraient le même fichier.
+HeelonBackup sauvegarde le premier dans l'ordre de tri et ignore les autres au
+lieu de les laisser l'écraser.
+
+**Solution :**
+
+- Ce sont en général des fichiers réinstallables (bases terminfo d'un Python ou
+  d'une autre chaîne d'outils) : excluez leur dossier, par exemple
+  `.local/share/uv/python`
+- Pour vos propres fichiers, renommez l'un d'eux
+
+Les sauvegardes antérieures à ce contrôle peuvent signaler ces fichiers en
+`verification failed` (`missing on the NAS` ou taille incorrecte).
+
 ### Mode Debug
 
 Pour un dépannage détaillé, exécutez HeelonBackup avec le logging debug :

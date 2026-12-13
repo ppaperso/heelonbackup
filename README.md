@@ -182,6 +182,10 @@ as `/home/user/.config/mozilla/firefox/*/storage/default/*/cache`. Keep the rest
 of `storage`: it can contain site data, not just caches. Close Firefox before
 backing up its profile to avoid inconsistent databases.
 
+The NAS share ignores letter case: when two paths differ only by case (for
+example `terminfo/E/Eterm` and `terminfo/e/eterm`), only the first one in sorted
+order is backed up and the others are reported as skipped.
+
 ### Environment Variables
 
 ```bash

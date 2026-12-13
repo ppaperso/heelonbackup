@@ -7,6 +7,7 @@
 use super::{Exit, remote};
 use crate::config::{Config, is_safe_for_smbclient};
 use crate::error::{BackupError, Result};
+use crate::storage::smb_client::RemoteFiles;
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
 use crate::storage::{BackupManifest, FileInfo, LocalHistory, SmbClient};
 use crate::ui;
@@ -201,11 +202,7 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
     let spinner = ui::spinner("Checking the backup on the NAS...");
     let listing = client.list(&manifest.data_dir(), true).await;
     spinner.finish_and_clear();
-    let remote_files: HashMap<String, u64> = listing?
-        .into_iter()
-        .filter(|e| !e.is_dir)
-        .map(|e| (e.path, e.size))
-        .collect();
+    let remote_files = RemoteFiles::new(listing?);
 
     let mut plan: Vec<Planned<'_>> = selected
         .into_iter()
@@ -214,9 +211,9 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
             let (action, problem) = if !is_valid_key(key) {
                 (Action::Blocked, Some("unsafe path in manifest".to_string()))
             } else {
-                match remote_files.get(&manifest.remote_path(key)) {
+                match remote_files.size(&manifest.remote_path(key)) {
                     None => (Action::Blocked, Some("missing on the NAS".to_string())),
-                    Some(&size) if size != info.size => (
+                    Some(size) if size != info.size => (
                         Action::Blocked,
                         Some(format!("{size} bytes on the NAS, {} expected", info.size)),
                     ),

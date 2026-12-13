@@ -69,6 +69,32 @@ pub struct RemoteEntry {
     pub is_dir: bool,
 }
 
+/// Sizes of the files of a remote listing, looked up without regard to letter case.
+///
+/// Synology shares are case-insensitive: `terminfo/E/` and `terminfo/e/` are one
+/// folder on the NAS, and the listing reports it with the case of whichever was
+/// created first. An exact-case lookup would then report files as missing although
+/// they were uploaded.
+#[derive(Debug, Default)]
+pub struct RemoteFiles(std::collections::HashMap<String, u64>);
+
+impl RemoteFiles {
+    pub fn new(entries: impl IntoIterator<Item = RemoteEntry>) -> Self {
+        Self(
+            entries
+                .into_iter()
+                .filter(|e| !e.is_dir)
+                .map(|e| (e.path.to_lowercase(), e.size))
+                .collect(),
+        )
+    }
+
+    /// Size of the remote file at `path` (relative to the share root), whatever its case
+    pub fn size(&self, path: &str) -> Option<u64> {
+        self.0.get(&path.to_lowercase()).copied()
+    }
+}
+
 #[derive(Clone)]
 pub struct SmbClient {
     target: SmbTarget,
@@ -565,6 +591,25 @@ mod tests {
                 .get_envs()
                 .any(|(k, v)| k == "PASSWD" && v == Some("s3cr%et $x \"q\"".as_ref()))
         );
+    }
+
+    #[test]
+    fn remote_files_ignore_letter_case_and_directories() {
+        let entry = |path: &str, size, is_dir| RemoteEntry {
+            path: path.into(),
+            size,
+            is_dir,
+        };
+        // The NAS merged terminfo/E and terminfo/e into the folder created first
+        let files = RemoteFiles::new([
+            entry("b/data/terminfo/E", 0, true),
+            entry("b/data/terminfo/E/Eterm", 2224, false),
+            entry("b/data/terminfo/E/ecma+color", 2, false),
+        ]);
+        assert_eq!(files.size("b/data/terminfo/e/ecma+color"), Some(2));
+        assert_eq!(files.size("b/data/terminfo/E/Eterm"), Some(2224));
+        assert_eq!(files.size("b/data/terminfo/E"), None);
+        assert_eq!(files.size("b/data/terminfo/e/elks"), None);
     }
 
     #[test]

@@ -883,6 +883,27 @@ error: SMB operation failed: NT_STATUS_DISK_FULL
 - Check if the retention policy is working correctly
 - Manually delete old backups if needed
 
+#### 8. Files Differing Only by Letter Case
+
+**Message (skipped entry):**
+
+```text
+same path as another file except for letter case (the NAS ignores case): …
+```
+
+**Cause:** the NAS share ignores letter case, so `terminfo/E/Eterm` and
+`terminfo/e/eterm` would be the same file there. HeelonBackup backs up the first
+one in sorted order and skips the others instead of letting them overwrite it.
+
+**Solution:**
+
+- These are usually reinstallable files (terminfo databases of a Python or
+  other toolchain): exclude their folder, for example `.local/share/uv/python`
+- For your own files, rename one of them
+
+Backups made before this check may show such files as `verification failed`
+(`missing on the NAS` or a wrong size).
+
 ### Debug Mode
 
 For detailed troubleshooting, run HeelonBackup with debug logging:

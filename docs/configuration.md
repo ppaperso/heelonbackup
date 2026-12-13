@@ -267,6 +267,13 @@ should be excluded from the backup.
 }
 ```
 
+#### Letter Case
+
+The NAS share ignores letter case. When two paths differ only by case (for
+example `terminfo/E/Eterm` and `terminfo/e/eterm`), only the first one in sorted
+order is backed up; the others are reported as skipped, since uploading them
+would overwrite it.
+
 You can also specify temporary exclusions on the command line:
 
 ```bash
