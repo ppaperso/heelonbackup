@@ -71,6 +71,20 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
         .await?;
     }
 
+    // 2b. incremental choice (configured sources only: backups of specific paths
+    // are always full). Esc keeps the configured default.
+    let incremental = if paths.is_empty() {
+        confirm(
+            s.backup_incremental_prompt,
+            s.yes,
+            s.no,
+            config.backup.incremental,
+        )
+        .await?
+    } else {
+        None
+    };
+
     // 3. the real backup only runs after an explicit confirmation
     match confirm(s.backup_run_prompt, s.yes, s.no, false).await? {
         Some(true) => {
@@ -86,7 +100,7 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
                     workers: None,
                     max_file_size: None,
                     excludes: None,
-                    incremental: None,
+                    incremental,
                 },
             )
             .await

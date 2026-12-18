@@ -757,6 +757,8 @@ fn print_dry_run(report: &ScanReport, list: bool, unreadable: &[FileIssue]) {
     }
     if report.skipped.is_empty() && unreadable.is_empty() {
         ui::say!("✅ Dry run OK: nothing was transferred.");
+    } else if unreadable.is_empty() {
+        ui::say!("⚠️  Dry run completed with skipped entries: nothing was transferred.");
     } else {
         ui::say!("⚠️  Dry run completed with problems: nothing was transferred.");
     }

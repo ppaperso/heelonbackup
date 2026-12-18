@@ -150,6 +150,15 @@ fn print_details(m: &BackupManifest, detailed: bool) {
         m.file_count,
         ui::bytes(m.total_size)
     );
+    if let Some(base) = &m.base {
+        let transferred = m.transferred_count.unwrap_or(0);
+        ui::say!(
+            "  Incremental: base {base}, {} files ({}) transferred, {} reused",
+            transferred,
+            ui::bytes(m.transferred_size.unwrap_or(0)),
+            m.file_count.saturating_sub(transferred)
+        );
+    }
     if m.link_count > 0 {
         ui::say!("  Links:       {} symbolic links", m.link_count);
     }
@@ -206,10 +215,11 @@ fn print_table(list: &[BackupManifest]) {
             "  {:<17} {:<24} {:>9} {:>10} {:>11}  {}",
             m.name,
             format!(
-                "{} {}{}",
+                "{} {}{}{}",
                 m.status.icon(),
                 m.status.label(),
-                if m.partial { " (partial)" } else { "" }
+                if m.partial { " (partial)" } else { "" },
+                if m.base.is_some() { " (incr)" } else { "" }
             ),
             m.file_count,
             ui::bytes(m.total_size),
