@@ -713,6 +713,40 @@ This is useful for:
 - Testing your configuration
 - Checking what files will be included
 - Estimating backup size and time
+- Detecting unreadable files (see below): a `fix-permissions.sh` script is
+  written next to the local history when some files cannot be read
+
+### Incremental Backups
+
+Reuse the unchanged files of the previous backup instead of re-transferring them:
+
+```bash
+heelonbackup backup --incremental
+```
+
+Or set `"incremental": true` in the `backup` section of the configuration. Only
+new and changed files are transferred; unchanged files stay in the backup that
+holds their bytes, and `restore`/`verify` resolve them automatically. Retention
+never deletes the base of a kept backup: run `heelonbackup backup --full`
+periodically (for example weekly) so older chains can be reclaimed.
+
+Backups of specific paths are always full. A dry run shows the full scan (the
+delta needs the NAS).
+
+### Backing Up Root-Owned Files (VMs)
+
+Files your user cannot read (root-owned VM disk images, for example) fail the
+transfer. The dry run detects them and writes a `fix-permissions.sh` script
+(next to the local history, `~/.local/share/heelonbackup/` in production):
+
+```bash
+heelonbackup backup --dry-run
+# review the generated script, then:
+sudo bash ~/.local/share/heelonbackup/fix-permissions.sh
+heelonbackup backup
+```
+
+Shut down VMs before backing up their disk images so the copies are consistent.
 
 ### Shell Completions
 

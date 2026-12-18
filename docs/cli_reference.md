@@ -80,6 +80,8 @@ heelonbackup backup [OPTIONS] [PATHS]...
 | `--workers` | `-w` | NUMBER | Parallel SMB sessions for this backup; overrides `backup.workers` (1-16) | CPU count (clamped 1-4) |
 | `--max-file-size` | | SIZE | Maximum file size in bytes for this backup; overrides `backup.max_file_size` | 0 (unlimited) |
 | `--sealed-only` | | flag | Back up only configured sealed archives; conflicts with positional paths; partial backup without retention | false |
+| `--incremental` | | flag | Reuse the unchanged files of the previous backup (only new and changed files are transferred); overrides `backup.incremental`; conflicts with `--full` | false |
+| `--full` | | flag | Transfer every file, even unchanged ones; overrides `backup.incremental` | false |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -90,6 +92,22 @@ patterns are not counted as skipped. Retention never runs after an incomplete
 backup and counts only clean full backups toward its limit; the report then
 says why, and how many backups (and how much space) the NAS holds. The report
 groups skipped entries by reason, and failed files by reason and common folder.
+
+With `backup.incremental` (or `--incremental`), a backup of the configured
+sources reuses the unchanged files of the previous usable backup: files with the
+same size and mtime are reused without hashing, others are hashed to detect
+metadata-only changes, and only new and changed files are transferred. Reused
+files stay in the backup that holds their bytes (`origin` in the manifest);
+`restore` and `verify` resolve them through the chain, and retention never
+deletes the base of a kept backup — a chain is reclaimed once a newer full
+backup (`--full`) pushes it out of the keep window. Backups of specific paths
+are always full. A dry run cannot compute the delta (it needs the NAS) and
+shows the full scan.
+
+The dry run also runs a readability preflight: files that cannot be opened
+(root-owned files such as VM disk images) are listed and a
+`fix-permissions.sh` script (sudo `setfacl` lines) is written next to the
+local history so the next backup can read them.
 
 ### backup Examples
 
@@ -111,6 +129,15 @@ heelonbackup backup --workers 8
 
 # Backup with maximum file size of 1GB
 heelonbackup backup --max-file-size 1073741824
+
+# Incremental backup: only new and changed files are transferred
+heelonbackup backup --incremental
+
+# Force a full backup even when incremental is configured
+heelonbackup backup --full
+
+# Dry run with readability preflight (writes fix-permissions.sh if needed)
+heelonbackup backup --dry-run
 ```
 
 ---
