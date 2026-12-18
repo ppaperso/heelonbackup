@@ -70,6 +70,11 @@ fmt-fix:
 audit:
     cargo audit
 
+# Check and apply dependency updates, then security audit
+update:
+    cargo upgrade --incompatible || cargo update
+    just audit
+
 # Combined dev workflow (build + test + lint)
 dev: build test clippy fmt
 
