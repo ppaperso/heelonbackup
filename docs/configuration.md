@@ -189,6 +189,7 @@ The `backup` section configures what to back up and how.
 | `excludes` | array | No | [] | Patterns to exclude (glob syntax). See [Exclusion Patterns](#exclusion-patterns). |
 | `max_file_size` | integer | No | 0 | Maximum file size in bytes to back up. 0 = unlimited. |
 | `workers` | integer | No | CPU count | Number of parallel workers for file transfers. |
+| `incremental` | boolean | No | false | Reuse the unchanged files of the previous backup: only new and changed files are transferred. |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -326,6 +327,26 @@ Common values:
 - 10 GB: `10737418240`
 
 Set to 0 (default) to back up files of any size.
+
+### Incremental Backups
+
+Set `incremental` to `true` to reuse the unchanged files of the previous usable
+backup instead of re-transferring them:
+
+```json
+"backup": {
+  "incremental": true
+}
+```
+
+Files with the same size and mtime as in the previous backup are reused without
+hashing; the others are hashed to tell a content change from a metadata-only
+change. Only new and changed files are uploaded. Reused files stay in the
+backup that holds their bytes, and `restore`/`verify` resolve them through the
+chain. Retention never deletes the base of a kept backup: an incremental chain
+is reclaimed once a newer full backup (`--full`, or a run without previous
+usable backup) pushes it out of the keep window. Backups of specific paths are
+always full, and a dry run shows the full scan (the delta needs the NAS).
 
 ### Workers
 

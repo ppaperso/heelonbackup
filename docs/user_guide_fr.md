@@ -740,6 +740,45 @@ Ceci est utile pour :
 - Tester votre configuration
 - Voir quels fichiers seront inclus
 - Estimer la taille et le temps de sauvegarde
+- Détecter les fichiers illisibles (voir ci-dessous) : un script
+  `fix-permissions.sh` est écrit à côté de l'historique local quand des
+  fichiers ne peuvent pas être lus
+
+### Sauvegardes Incrémentales
+
+Réutiliser les fichiers inchangés de la sauvegarde précédente au lieu de les
+re-transférer :
+
+```bash
+heelonbackup backup --incremental
+```
+
+Ou définissez `"incremental": true` dans la section `backup` de la configuration.
+Seuls les fichiers nouveaux et modifiés sont transférés ; les fichiers inchangés
+restent dans la sauvegarde qui contient leurs données, et `restore`/`verify` les
+résolvent automatiquement. La rétention ne supprime jamais la base d'une
+sauvegarde conservée : lancez périodiquement `heelonbackup backup --full`
+(par exemple chaque semaine) pour permettre le nettoyage des anciennes chaînes.
+
+Les sauvegardes de chemins spécifiques sont toujours complètes. Un dry-run
+montre le scan complet (le delta nécessite le NAS).
+
+### Sauvegarder des Fichiers Root (VMs)
+
+Les fichiers que votre utilisateur ne peut pas lire (images disque de VMs
+appartenant à root, par exemple) font échouer le transfert. Le dry-run les
+détecte et écrit un script `fix-permissions.sh` (à côté de l'historique local,
+`~/.local/share/heelonbackup/` en production) :
+
+```bash
+heelonbackup backup --dry-run
+# relisez le script généré, puis :
+sudo bash ~/.local/share/heelonbackup/fix-permissions.sh
+heelonbackup backup
+```
+
+Éteignez les VMs avant de sauvegarder leurs images disque pour des copies
+cohérentes.
 
 ### Complétions Shell
 

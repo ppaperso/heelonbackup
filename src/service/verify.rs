@@ -16,9 +16,9 @@ pub async fn run(config: &Config, name: Option<&str>, deep: bool) -> Result<Exit
     print_verify_header(&manifest, deep);
 
     let spinner = ui::spinner("Listing files on the NAS...");
-    let listing = client.list(&manifest.data_dir(), true).await;
+    let listed = remote::list_file_entries(&client, &manifest).await;
     spinner.finish_and_clear();
-    let remote_files = RemoteFiles::new(listing?);
+    let remote_files = RemoteFiles::new(listed?);
 
     let mut problems: Vec<(String, String)> = Vec::new();
     let mut present = Vec::new();

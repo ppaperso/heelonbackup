@@ -64,6 +64,10 @@ pub struct FileInfo {
     /// Unix permission bits
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<u32>,
+    /// Name of the backup holding the file bytes (incremental backups reuse the
+    /// unchanged files of an earlier backup); None = this backup's own data directory
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// A file that was skipped or could not be transferred
@@ -119,6 +123,15 @@ pub struct BackupManifest {
     /// The presence and size of every saved file was checked on the NAS after the upload
     #[serde(default)]
     pub verified: bool,
+    /// Previous backup this one reuses unchanged files from (incremental backups)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// Files actually transferred during this run (incremental: fewer than file_count)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transferred_count: Option<u64>,
+    /// Bytes actually transferred during this run (incremental: less than total_size)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transferred_size: Option<u64>,
 }
 
 /// Characters that are valid in Linux file names but rejected by SMB servers are mapped to
@@ -198,6 +211,9 @@ impl BackupManifest {
             notes: None,
             partial: false,
             verified: false,
+            base: None,
+            transferred_count: None,
+            transferred_size: None,
         }
     }
 
@@ -206,13 +222,36 @@ impl BackupManifest {
         format!("{}/data", self.backup_path)
     }
 
-    /// Remote path of a file from its manifest key (absolute local path)
+    /// Share directory holding the backups (`backup_path` without the backup name)
+    fn share_dir(&self) -> &str {
+        self.backup_path
+            .rsplit_once('/')
+            .map_or("", |(base, _)| base)
+    }
+
+    /// Remote path of a file from its manifest key (absolute local path).
+    /// Unchanged files of an incremental backup live in the data directory of the
+    /// backup named by their `origin`; files unknown to the manifest (upload items
+    /// built before the outcomes are recorded) resolve to this backup's own directory.
     pub fn remote_path(&self, key: &str) -> String {
-        format!(
-            "{}/{}",
-            self.data_dir(),
-            encode_remote_name(key.trim_start_matches('/'))
-        )
+        let encoded = encode_remote_name(key.trim_start_matches('/'));
+        match self.files.get(key).and_then(|info| info.origin.as_deref()) {
+            Some(origin) => format!("{}/{origin}/data/{encoded}", self.share_dir()),
+            None => format!("{}/data/{encoded}", self.backup_path),
+        }
+    }
+
+    /// Remote data directories holding this manifest's file bytes (own directory plus
+    /// the origin directories of an incremental backup), for recursive listings
+    pub fn data_dirs(&self) -> Vec<String> {
+        let mut dirs = std::collections::BTreeSet::new();
+        dirs.insert(self.data_dir());
+        for info in self.files.values() {
+            if let Some(origin) = &info.origin {
+                dirs.insert(format!("{}/{origin}/data", self.share_dir()));
+            }
+        }
+        dirs.into_iter().collect()
     }
 
     pub fn add_file(&mut self, key: String, info: FileInfo) {
@@ -405,6 +444,7 @@ mod tests {
             sha256: "00".into(),
             mtime: None,
             mode: None,
+            origin: None,
         }
     }
 
@@ -483,6 +523,59 @@ mod tests {
         skipped.file_count = 0;
         skipped.finish();
         assert_eq!(skipped.status, BackupStatus::Failed);
+    }
+
+    #[test]
+    fn incremental_origins_resolve_to_the_base_backup_data() {
+        let mut base = BackupManifest::new(
+            "20260101_120000".into(),
+            "b/20260101_120000".into(),
+            "//h/s".into(),
+            vec![],
+        );
+        base.add_file("/a".into(), info(10));
+        base.finish();
+
+        let mut inc = BackupManifest::new(
+            "20260102_120000".into(),
+            "b/20260102_120000".into(),
+            "//h/s".into(),
+            vec![],
+        );
+        inc.base = Some("20260101_120000".into());
+        // unchanged file: the bytes stay in the base backup
+        let mut reused = info(10);
+        reused.origin = Some("20260101_120000".into());
+        inc.add_file("/a".into(), reused);
+        // changed file: uploaded in this backup
+        inc.add_file("/b".into(), info(20));
+        inc.transferred_count = Some(1);
+        inc.transferred_size = Some(20);
+
+        assert_eq!(inc.remote_path("/a"), "b/20260101_120000/data/a");
+        assert_eq!(inc.remote_path("/b"), "b/20260102_120000/data/b");
+        // keys unknown to the manifest (upload items) resolve to the own directory
+        assert_eq!(inc.remote_path("/c"), "b/20260102_120000/data/c");
+        assert_eq!(
+            inc.data_dirs(),
+            vec![
+                "b/20260101_120000/data".to_string(),
+                "b/20260102_120000/data".to_string()
+            ]
+        );
+
+        // the new fields survive into summaries (retention needs `base`)
+        let summary = serde_json::to_value(inc.summary()).unwrap();
+        assert_eq!(summary["base"], "20260101_120000");
+        assert_eq!(summary["transferred_count"], 1);
+        assert_eq!(summary["files"], serde_json::json!({}));
+
+        // manifests written before incremental backups still load
+        let legacy: BackupManifest =
+            serde_json::from_value(serde_json::to_value(&base).unwrap()).unwrap();
+        assert_eq!(legacy.base, None);
+        assert_eq!(legacy.transferred_count, None);
+        assert_eq!(legacy.transferred_size, None);
     }
 
     #[test]

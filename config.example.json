@@ -27,7 +27,8 @@
     ],
     "max_file_size": 0,
     "verify": true,
-    "workers": 4
+    "workers": 4,
+    "incremental": false
   },
   "storage": {
     "base_dir": "heelonbackup",

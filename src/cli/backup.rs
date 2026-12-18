@@ -34,6 +34,14 @@ pub struct BackupArgs {
     /// Extra exclude pattern (glob), appended to backup.excludes; repeatable
     #[arg(short = 'e', long, value_name = "PATTERN")]
     pub exclude: Vec<String>,
+
+    /// Reuse the unchanged files of the previous backup (overrides backup.incremental)
+    #[arg(long, conflicts_with = "full")]
+    pub incremental: bool,
+
+    /// Transfer every file, even unchanged ones (overrides backup.incremental)
+    #[arg(long)]
+    pub full: bool,
 }
 
 impl From<BackupArgs> for service::backup::BackupRequest {
@@ -45,6 +53,13 @@ impl From<BackupArgs> for service::backup::BackupRequest {
             workers: args.workers.map(usize::from),
             max_file_size: args.max_file_size,
             excludes: (!args.exclude.is_empty()).then_some(args.exclude),
+            incremental: if args.incremental {
+                Some(true)
+            } else if args.full {
+                Some(false)
+            } else {
+                None
+            },
         }
     }
 }

@@ -28,6 +28,10 @@ via SMB.
 - ✅ **Sealed Sources**: Optional authenticated age archives of sensitive files,
   created automatically before backup (CLI `seal`, console `e`). See
   [setup and recovery](docs/user_guide.md#sealing-sensitive-sources).
+- ✅ **Incremental Backups**: Optional reuse of unchanged files from the
+  previous backup — only new and changed files are transferred
+  (`backup.incremental`, `--incremental`). See
+  [incremental backups](docs/user_guide.md#incremental-backups).
 
 ### Release notes — 0.4.0
 

@@ -169,6 +169,10 @@ pub struct BackupConfig {
     /// Number of parallel SMB sessions
     #[serde(default = "default_workers")]
     pub workers: usize,
+    /// Reuse the unchanged files of the previous backup instead of re-transferring
+    /// them (only new and changed files are uploaded)
+    #[serde(default)]
+    pub incremental: bool,
 }
 
 /// Storage configuration for backups
@@ -348,6 +352,7 @@ impl Default for BackupConfig {
             max_file_size: 0,
             verify: true,
             workers: default_workers(),
+            incremental: false,
         }
     }
 }

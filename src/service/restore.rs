@@ -276,9 +276,9 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
         RemoteFiles::default()
     } else {
         let spinner = ui::spinner("Checking the backup on the NAS...");
-        let listing = client.list(&manifest.data_dir(), true).await;
+        let listed = remote::list_file_entries(&client, &manifest).await;
         spinner.finish_and_clear();
-        RemoteFiles::new(listing?)
+        RemoteFiles::new(listed?)
     };
 
     let mut plan: Vec<Planned<'_>> = selected

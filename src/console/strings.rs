@@ -139,6 +139,7 @@ pub(crate) struct Strings {
     pub backup_list_prompt: &'static str,
     pub backup_dryrun_prompt: &'static str,
     pub backup_run_prompt: &'static str,
+    pub backup_incremental_prompt: &'static str,
     pub seal_run_prompt: &'static str,
     pub seal_action_prompt: &'static str,
     pub seal_options: [&'static str; 4],
@@ -310,6 +311,7 @@ pub(crate) static EN: Strings = Strings {
     backup_list_prompt: "List every file in the dry run?",
     backup_dryrun_prompt: "Run a dry run first (recommended)?",
     backup_run_prompt: "Start the real backup now?",
+    backup_incremental_prompt: "Incremental backup (only new and changed files are transferred)?",
     seal_run_prompt: "Create the encrypted archives locally now (no NAS transfer)?",
     seal_action_prompt: "Sensitive sources: what do you want to do?",
     seal_options: [
@@ -454,6 +456,7 @@ pub(crate) static FR: Strings = Strings {
     backup_list_prompt: "Lister tous les fichiers dans le dry-run ?",
     backup_dryrun_prompt: "Faire d'abord un dry-run (recommandé) ?",
     backup_run_prompt: "Lancer la vraie sauvegarde maintenant ?",
+    backup_incremental_prompt: "Sauvegarde incrémentale (seuls les fichiers nouveaux et modifiés sont transférés) ?",
     seal_run_prompt: "Créer les archives chiffrées localement maintenant (sans transfert NAS) ?",
     seal_action_prompt: "Sources sensibles : que voulez-vous faire ?",
     seal_options: [

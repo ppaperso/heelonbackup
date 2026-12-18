@@ -3,7 +3,7 @@
 use crate::config::{Config, SmbTarget};
 use crate::error::{BackupError, Result};
 use crate::storage::backup_manifest::{MANIFEST_FILE, SUMMARY_FILE, is_backup_name};
-use crate::storage::smb_client::{self, Reachability, quote};
+use crate::storage::smb_client::{self, Reachability, RemoteEntry, quote};
 use crate::storage::{BackupManifest, SmbClient};
 use crate::ui;
 use std::io::IsTerminal;
@@ -56,6 +56,20 @@ pub async fn connect(config: &Config) -> Result<SmbClient> {
 
 pub fn parse_manifest(bytes: &[u8]) -> Result<BackupManifest> {
     Ok(serde_json::from_slice(bytes)?)
+}
+
+/// Recursive listing of every data directory holding a manifest's files: the
+/// backup's own directory plus the origin directories of an incremental backup.
+/// The entries of all directories are merged; paths are relative to the share root.
+pub async fn list_file_entries(
+    client: &SmbClient,
+    manifest: &BackupManifest,
+) -> Result<Vec<RemoteEntry>> {
+    let mut entries = Vec::new();
+    for dir in manifest.data_dirs() {
+        entries.extend(client.list(&dir, true).await?);
+    }
+    Ok(entries)
 }
 
 /// Names of the backups on the NAS, newest first
