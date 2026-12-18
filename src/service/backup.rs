@@ -328,6 +328,7 @@ async fn execute(
                     // the version that was sent, which may be newer than the scan
                     mtime: mtime.or(file.mtime),
                     mode: Some(file.mode),
+                    origin: None,
                 },
             ),
             Some(Outcome::Failed { reason, .. }) => manifest.add_failure(file.key.clone(), reason),
