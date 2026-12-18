@@ -65,6 +65,7 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
                 workers: None,
                 max_file_size: None,
                 excludes: None,
+                incremental: None,
             },
         )
         .await?;
@@ -85,6 +86,7 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
                     workers: None,
                     max_file_size: None,
                     excludes: None,
+                    incremental: None,
                 },
             )
             .await

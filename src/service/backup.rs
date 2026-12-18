@@ -3,7 +3,7 @@
 //! Called identically by `heelonbackup backup` (cli) and the console backup flow.
 
 use super::{Exit, expand_tilde, remote, seal};
-use crate::backup::{Excludes, ScanReport, scan};
+use crate::backup::{Excludes, ScanReport, ScannedFile, hash_file, scan};
 use crate::config::{Config, SmbTarget};
 use crate::error::{BackupError, Result};
 use crate::storage::backup_manifest::{
@@ -14,7 +14,8 @@ use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
 use crate::storage::{BackupManifest, BackupStatus, FileInfo, FileIssue, LocalHistory, SmbClient};
 use crate::ui;
 use jiff::Timestamp;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tracing::warn;
 
@@ -33,6 +34,8 @@ pub struct BackupRequest {
     pub max_file_size: Option<u64>,
     /// Extra exclude patterns, APPENDED to `backup.excludes` (None = use the configuration as-is)
     pub excludes: Option<Vec<String>>,
+    /// Override `backup.incremental` for this run (None = use the configuration)
+    pub incremental: Option<bool>,
 }
 
 /// Effective configuration for a run: the request overrides win over the configuration;
@@ -48,6 +51,9 @@ fn effective_config(config: &Config, request: &BackupRequest) -> Config {
     }
     if let Some(extra) = &request.excludes {
         config.backup.excludes.extend(extra.iter().cloned());
+    }
+    if let Some(incremental) = request.incremental {
+        config.backup.incremental = incremental;
     }
     config
 }
@@ -226,6 +232,24 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     let client = remote::connect(&config).await?;
     print_connected(&target, config.smb.encrypt);
 
+    // Incremental backups (configured sources only) reuse the unchanged files of the
+    // previous usable backup: only new and changed files are transferred.
+    let (to_upload, reused, base_name) = if config.backup.incremental && request.paths.is_empty() {
+        match previous_manifest(&client, &base).await {
+            Some((prev_name, prev)) => {
+                let (upload, reuse) = diff_against_previous(&report, &prev, &prev_name).await;
+                print_incremental_plan(&prev_name, &reuse, &upload);
+                (upload, reuse, Some(prev_name))
+            }
+            None => {
+                ui::say!("No previous usable backup on the NAS: running a full backup.");
+                (report.files.clone(), BTreeMap::new(), None)
+            }
+        }
+    } else {
+        (report.files.clone(), BTreeMap::new(), None)
+    };
+
     let backup_path = format!("{base}/{name}");
     let mut manifest = BackupManifest::new(
         name,
@@ -242,7 +266,13 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
 
     // Backups of specific paths are partial: they must never trigger the deletion of full backups
     manifest.partial = !request.paths.is_empty();
-    let exit = execute(&config, &client, &history, &mut manifest, &report).await;
+    manifest.base = base_name;
+    // Reused files belong to the logical backup from the start; their bytes stay in
+    // the backup named by their origin.
+    for (key, info) in reused {
+        manifest.add_file(key, info);
+    }
+    let exit = execute(&config, &client, &history, &mut manifest, &to_upload).await;
     if let Err(e) = &exit {
         manifest.fail(e.to_string());
         save_history(&history, &manifest);
@@ -269,12 +299,11 @@ async fn execute(
     client: &SmbClient,
     history: &LocalHistory,
     manifest: &mut BackupManifest,
-    report: &ScanReport,
+    to_upload: &[ScannedFile],
 ) -> Result<Exit> {
     save_history(history, manifest);
 
-    let items: Vec<Item> = report
-        .files
+    let items: Vec<Item> = to_upload
         .iter()
         .map(|f| Item {
             local: f.key.clone(),
@@ -297,7 +326,7 @@ async fn execute(
     spinner.finish_and_clear();
     prepared?;
 
-    let pb = ui::transfer_bar(report.total_size, "Uploading");
+    let pb = ui::transfer_bar(to_upload.iter().map(|f| f.size).sum(), "Uploading");
     let transfer = Transfer::new(items, pb.clone());
     let interrupted = tokio::select! {
         () = transfer.run(client, Mode::Upload, config.backup.workers) => false,
@@ -314,29 +343,46 @@ async fn execute(
             fatal.as_deref().unwrap_or("transfer aborted")
         )
     };
-    for (file, outcome) in report.files.iter().zip(transfer.outcomes()) {
+    let mut transferred_count = 0u64;
+    let mut transferred_size = 0u64;
+    for (file, outcome) in to_upload.iter().zip(transfer.outcomes()) {
         match outcome {
             Some(Outcome::Done {
                 sha256,
                 size,
                 mtime,
-            }) => manifest.add_file(
-                file.key.clone(),
-                FileInfo {
-                    size,
-                    sha256,
-                    // the version that was sent, which may be newer than the scan
-                    mtime: mtime.or(file.mtime),
-                    mode: Some(file.mode),
-                    origin: None,
-                },
-            ),
+            }) => {
+                transferred_count += 1;
+                transferred_size += size;
+                manifest.add_file(
+                    file.key.clone(),
+                    FileInfo {
+                        size,
+                        sha256,
+                        // the version that was sent, which may be newer than the scan
+                        mtime: mtime.or(file.mtime),
+                        mode: Some(file.mode),
+                        origin: None,
+                    },
+                );
+            }
             Some(Outcome::Failed { reason, .. }) => manifest.add_failure(file.key.clone(), reason),
             None => manifest.add_failure(file.key.clone(), not_done.clone()),
         }
     }
+    if manifest.base.is_some() {
+        manifest.transferred_count = Some(transferred_count);
+        manifest.transferred_size = Some(transferred_size);
+    }
 
-    if config.backup.verify && !interrupted && manifest.file_count > 0 {
+    // Only the files uploaded by this run are checked here; reused files were
+    // verified when their origin backup was made (verify checks them through the origins)
+    let own_files = manifest
+        .files
+        .values()
+        .filter(|info| info.origin.is_none())
+        .count();
+    if config.backup.verify && !interrupted && own_files > 0 {
         let spinner = ui::spinner("Verifying files on the NAS...");
         let listing = client.list(&manifest.data_dir(), true).await;
         spinner.finish_and_clear();
@@ -344,6 +390,7 @@ async fn execute(
         let rejected: Vec<(String, String)> = manifest
             .files
             .iter()
+            .filter(|(_, info)| info.origin.is_none())
             .filter_map(
                 |(key, info)| match remote.size(&manifest.remote_path(key)) {
                     Some(size) if size == info.size => None,
@@ -400,6 +447,107 @@ async fn execute(
             _ => Exit::Failure,
         }
     })
+}
+
+/// Full manifest of the newest usable, non-partial backup on the NAS.
+/// Partial backups can be removed by retention at any time, so an incremental
+/// backup never bases itself on them. None: no usable previous backup.
+async fn previous_manifest(client: &SmbClient, base: &str) -> Option<(String, BackupManifest)> {
+    let names = remote::remote_backup_names(client, base).await.ok()?;
+    for name in names {
+        let Ok(bytes) = client
+            .download_bytes(&format!("{base}/{name}/{SUMMARY_FILE}"))
+            .await
+        else {
+            continue;
+        };
+        let Ok(summary) = remote::parse_manifest(&bytes) else {
+            continue;
+        };
+        if !summary.status.is_usable() || summary.partial {
+            continue;
+        }
+        let Ok(bytes) = client
+            .download_bytes(&format!("{base}/{name}/{MANIFEST_FILE}"))
+            .await
+        else {
+            continue;
+        };
+        let Ok(manifest) = remote::parse_manifest(&bytes) else {
+            continue;
+        };
+        return Some((name, manifest));
+    }
+    None
+}
+
+/// Compare the scan with the previous backup manifest. Returns the files to upload
+/// and the reused files (origin set to the backup holding their bytes).
+/// Same size and mtime means unchanged without hashing; otherwise the file is hashed
+/// to tell a content change from a metadata-only one. A file that cannot be hashed
+/// is uploaded, so the transfer records the read error like a full backup would.
+async fn diff_against_previous(
+    report: &ScanReport,
+    previous: &BackupManifest,
+    previous_name: &str,
+) -> (Vec<ScannedFile>, BTreeMap<String, FileInfo>) {
+    let mut to_upload = Vec::new();
+    let mut reused = BTreeMap::new();
+    let mut candidates = Vec::new();
+    for file in &report.files {
+        match previous.files.get(&file.key) {
+            Some(prev) if prev.size == file.size && prev.mtime == file.mtime => {
+                reused.insert(file.key.clone(), inherit(prev, previous_name, file));
+            }
+            Some(prev) => candidates.push((file, prev)),
+            None => to_upload.push(file.clone()),
+        }
+    }
+    for (file, prev) in candidates {
+        let key = file.key.clone();
+        let hashed = tokio::task::spawn_blocking(move || hash_file(Path::new(&key))).await;
+        match hashed {
+            Ok(Ok((sha256, _))) if sha256 == prev.sha256 => {
+                reused.insert(file.key.clone(), inherit(prev, previous_name, file));
+            }
+            _ => to_upload.push(file.clone()),
+        }
+    }
+    to_upload.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+    (to_upload, reused)
+}
+
+/// FileInfo reused from the previous backup: the bytes stay in the backup named by
+/// the origin, the metadata reflects the current scan
+fn inherit(prev: &FileInfo, previous_name: &str, file: &ScannedFile) -> FileInfo {
+    FileInfo {
+        size: file.size,
+        sha256: prev.sha256.clone(),
+        mtime: file.mtime,
+        mode: Some(file.mode),
+        origin: Some(
+            prev.origin
+                .clone()
+                .unwrap_or_else(|| previous_name.to_string()),
+        ),
+    }
+}
+
+/// Display the delta of an incremental backup
+fn print_incremental_plan(
+    previous_name: &str,
+    reused: &BTreeMap<String, FileInfo>,
+    to_upload: &[ScannedFile],
+) {
+    let reused_size: u64 = reused.values().map(|info| info.size).sum();
+    let upload_size: u64 = to_upload.iter().map(|f| f.size).sum();
+    ui::say!(
+        "♻️  Incremental backup (base: {previous_name}): {} unchanged files ({}) reused, {} files ({}) to transfer",
+        reused.len(),
+        ui::bytes(reused_size),
+        to_upload.len(),
+        ui::bytes(upload_size)
+    );
 }
 
 fn retention_allowed(manifest: &BackupManifest) -> bool {
@@ -1013,6 +1161,130 @@ mod tests {
         assert_eq!(
             retention_candidates(&backups, "20260103_000000", 2),
             ["20251231_000000"]
+        );
+    }
+
+    fn scanned(dir: &Path, name: &str, content: &[u8], mtime: Option<i64>) -> ScannedFile {
+        let path = dir.join(name);
+        std::fs::write(&path, content).unwrap();
+        ScannedFile {
+            key: path.to_string_lossy().into_owned(),
+            path,
+            size: content.len() as u64,
+            mtime,
+            mode: 0o644,
+        }
+    }
+
+    fn previous_with(name: &str, files: &[(&str, u64, Option<i64>, &str)]) -> BackupManifest {
+        let mut m = BackupManifest::new(name.into(), format!("b/{name}"), "//h/s".into(), vec![]);
+        for (key, size, mtime, sha) in files {
+            m.add_file(
+                key.to_string(),
+                FileInfo {
+                    size: *size,
+                    sha256: sha.to_string(),
+                    mtime: *mtime,
+                    mode: Some(0o644),
+                    origin: None,
+                },
+            );
+        }
+        m
+    }
+
+    #[tokio::test]
+    async fn diff_reuses_unchanged_files_and_uploads_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        // same size and mtime as the previous backup: reused without hashing
+        let same = scanned(dir.path(), "same.txt", b"hello", Some(100));
+        // same content but a newer mtime: hashed, then reused (metadata-only change)
+        let touched = scanned(dir.path(), "touched.txt", b"world", Some(200));
+        // different content: uploaded
+        let changed = scanned(dir.path(), "changed.txt", b"new content", Some(100));
+        // unknown to the previous backup: uploaded
+        let new = scanned(dir.path(), "new.txt", b"brand new", Some(100));
+        let report = ScanReport {
+            files: vec![same.clone(), touched.clone(), changed.clone(), new.clone()],
+            ..ScanReport::default()
+        };
+        let hello_sha = hash_file(Path::new(&same.key)).unwrap().0;
+        let world_sha = hash_file(Path::new(&touched.key)).unwrap().0;
+        let mut previous = previous_with(
+            "20260101_000000",
+            &[
+                (&same.key, 5, Some(100), &hello_sha),
+                (&touched.key, 5, Some(100), &world_sha),
+                (&changed.key, 3, Some(100), "deadbeef"),
+            ],
+        );
+        previous.status = BackupStatus::Completed;
+
+        let (to_upload, reused) =
+            diff_against_previous(&report, &previous, "20260101_000000").await;
+
+        let uploaded: Vec<&str> = to_upload.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(uploaded, vec![changed.key.as_str(), new.key.as_str()]);
+        assert_eq!(reused.len(), 2);
+        // reused files point at the backup holding their bytes
+        let same_info = &reused[&same.key];
+        assert_eq!(same_info.origin.as_deref(), Some("20260101_000000"));
+        assert_eq!(same_info.sha256, hello_sha);
+        // the metadata-only change keeps the bytes but refreshes the mtime
+        let touched_info = &reused[&touched.key];
+        assert_eq!(touched_info.origin.as_deref(), Some("20260101_000000"));
+        assert_eq!(touched_info.mtime, Some(200));
+        assert_eq!(touched_info.sha256, world_sha);
+    }
+
+    #[tokio::test]
+    async fn diff_inherits_the_origin_of_an_already_incremental_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = scanned(dir.path(), "a.txt", b"hello", Some(100));
+        let report = ScanReport {
+            files: vec![file.clone()],
+            ..ScanReport::default()
+        };
+        let sha = hash_file(Path::new(&file.key)).unwrap().0;
+        let mut previous = previous_with("20260102_000000", &[(&file.key, 5, Some(100), &sha)]);
+        // the previous backup was itself incremental: the bytes live one generation earlier
+        previous.files.get_mut(&file.key).unwrap().origin = Some("20260101_000000".into());
+
+        let (to_upload, reused) =
+            diff_against_previous(&report, &previous, "20260102_000000").await;
+
+        assert!(to_upload.is_empty());
+        assert_eq!(
+            reused[&file.key].origin.as_deref(),
+            Some("20260101_000000"),
+            "the origin must not be rewritten to the immediate previous backup"
+        );
+    }
+
+    #[tokio::test]
+    async fn diff_uploads_files_that_cannot_be_hashed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = scanned(dir.path(), "gone.txt", b"hello", Some(100));
+        let report = ScanReport {
+            files: vec![file.clone()],
+            ..ScanReport::default()
+        };
+        let mut previous = previous_with("20260101_000000", &[(&file.key, 5, Some(100), "00")]);
+        previous.status = BackupStatus::Completed;
+        // the local file disappeared between the scan and the diff
+        std::fs::remove_file(&file.path).unwrap();
+        // force the hashing path (different mtime) so the read error is exercised
+        let mut report = report;
+        report.files[0].mtime = Some(999);
+
+        let (to_upload, reused) =
+            diff_against_previous(&report, &previous, "20260101_000000").await;
+
+        assert!(reused.is_empty());
+        assert_eq!(
+            to_upload.len(),
+            1,
+            "unreadable files go to the transfer, which records the error"
         );
     }
 }
