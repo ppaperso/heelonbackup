@@ -571,7 +571,8 @@ mod tests {
         assert_eq!(summary["files"], serde_json::json!({}));
 
         // manifests written before incremental backups still load
-        let legacy: BackupManifest = serde_json::from_value(serde_json::to_value(&base).unwrap()).unwrap();
+        let legacy: BackupManifest =
+            serde_json::from_value(serde_json::to_value(&base).unwrap()).unwrap();
         assert_eq!(legacy.base, None);
         assert_eq!(legacy.transferred_count, None);
         assert_eq!(legacy.transferred_size, None);
