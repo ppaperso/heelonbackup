@@ -611,10 +611,14 @@ async fn apply_retention(
     }
 }
 
-/// `backups` must be sorted newest first
+/// `backups` must be sorted newest first.
+///
+/// An incremental backup reuses the files of its base chain: a backup that a kept
+/// backup depends on (directly or transitively) is never deleted. A chain is only
+/// reclaimed once a newer full backup pushes it out of the keep window.
 fn retention_candidates<'a>(
     backups: &'a [(String, Option<BackupManifest>)],
-    current: &str,
+    current: &'a str,
     keep: usize,
 ) -> Vec<&'a str> {
     let mut kept_full = 1; // the current backup
@@ -630,6 +634,31 @@ fn retention_candidates<'a>(
             to_delete.push(name.as_str());
         }
     }
+    // Keep every backup a kept backup depends on, transitively through `base`.
+    let mut required: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    required.insert(current);
+    for (name, _) in backups
+        .iter()
+        .filter(|(n, _)| !to_delete.contains(&n.as_str()))
+    {
+        required.insert(name.as_str());
+    }
+    let summaries: std::collections::HashMap<&str, &Option<BackupManifest>> =
+        backups.iter().map(|(n, s)| (n.as_str(), s)).collect();
+    let mut stack: Vec<&str> = required.iter().copied().collect();
+    while let Some(name) = stack.pop() {
+        let Some(base) = summaries
+            .get(name)
+            .and_then(|s| s.as_ref())
+            .and_then(|m| m.base.as_deref())
+        else {
+            continue;
+        };
+        if required.insert(base) {
+            stack.push(base);
+        }
+    }
+    to_delete.retain(|name| !required.contains(name));
     to_delete
 }
 
@@ -1286,5 +1315,50 @@ mod tests {
             1,
             "unreadable files go to the transfer, which records the error"
         );
+    }
+
+    fn incremental(name: &str, base: Option<&str>) -> (String, Option<BackupManifest>) {
+        let (name, mut summary) = backup(name, BackupStatus::Completed, false);
+        summary.as_mut().unwrap().base = base.map(String::from);
+        (name, summary)
+    }
+
+    #[test]
+    fn retention_never_orphans_an_incremental_chain() {
+        // current incremental -> base -> base: nothing may be deleted
+        let backups = vec![
+            incremental("20260103_000000", Some("20260102_000000")),
+            incremental("20260102_000000", Some("20260101_000000")),
+            incremental("20260101_000000", None),
+        ];
+        assert!(
+            retention_candidates(&backups, "20260103_000000", 1).is_empty(),
+            "the whole chain must be kept while it is the newest generation"
+        );
+    }
+
+    #[test]
+    fn retention_reclaims_a_chain_replaced_by_a_newer_full_backup() {
+        // keep = 2: the new full + the current incremental stay; the old chain goes
+        let backups = vec![
+            incremental("20260104_000000", Some("20260103_000000")), // current
+            incremental("20260103_000000", None),                    // new full
+            incremental("20260102_000000", Some("20260101_000000")),
+            incremental("20260101_000000", None), // old full
+        ];
+        assert_eq!(
+            retention_candidates(&backups, "20260104_000000", 2),
+            ["20260102_000000", "20260101_000000"]
+        );
+    }
+
+    #[test]
+    fn retention_keeps_the_base_of_the_current_backup() {
+        // keep = 1: only the current backup would remain, but its base must survive
+        let backups = vec![
+            incremental("20260102_000000", Some("20260101_000000")), // current
+            incremental("20260101_000000", None),
+        ];
+        assert!(retention_candidates(&backups, "20260102_000000", 1).is_empty());
     }
 }
