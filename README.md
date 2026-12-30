@@ -154,12 +154,12 @@ Includes the changes prepared for 0.3.0, which was not released:
 git clone https://github.com/heelon/heelonbackup.git
 cd heelonbackup
 
-# Build in release mode (optimized)
-cargo build --release
-
-# Install globally
-sudo cp target/release/heelonbackup /usr/local/bin/
+# Build, install into ~/.cargo/bin and check the active version
+just install          # or: bash scripts/install.sh
 ```
+
+Run it again after each `git pull`: `just build-release` alone does not update
+the installed command.
 
 ### With Cargo
 

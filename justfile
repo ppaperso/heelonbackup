@@ -9,9 +9,13 @@ export HEELONBACKUP_DEV_ROOT := justfile_directory()
 build:
     cargo build
 
-# Build in release mode
+# Build in release mode (does not update the installed command: see `install`)
 build-release:
     cargo build --release
+
+# Build and install the `heelonbackup` command for the current user, then check the active version
+install:
+    bash scripts/install.sh
 
 # Run the application (without arguments: opens the interactive console)
 run *args:

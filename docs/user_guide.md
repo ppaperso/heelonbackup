@@ -75,15 +75,13 @@ sudo pacman -S smbclient rust git
 git clone https://github.com/heelon/heelonbackup.git
 cd heelonbackup
 
-# Build in release mode (optimized for production)
-cargo build --release
-
-# Install the binary globally
-sudo cp target/release/heelonbackup /usr/local/bin/
-
-# Verify installation
-heelonbackup --version
+# Build, install into ~/.cargo/bin and check the active version
+just install          # or: bash scripts/install.sh
 ```
+
+To update, run `git pull` then `just install` again. `just build-release` alone
+does not update the installed command. The script reports any older copy that
+comes first in your PATH (for example in `/usr/local/bin/`).
 
 #### Method 2: Using Cargo
 
