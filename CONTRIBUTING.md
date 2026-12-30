@@ -204,7 +204,7 @@ sudo pacman -S smbclient
 
 ```bash
 # Clone the repository
-git clone https://github.com/heelon/heelonbackup.git
+git clone https://github.com/ppaperso/heelonbackup.git
 cd heelonbackup
 
 # rustup automatically selects Rust 1.101.0 for this repository

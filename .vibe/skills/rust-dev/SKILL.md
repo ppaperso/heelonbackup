@@ -190,6 +190,7 @@ Toujours via le justfile (il fixe `HEELONBACKUP_ENV=dev`) :
     just audit            # cargo audit
     just run --help       # args passés tels quels (pas de `--` intermédiaire)
     just run              # la console, dans un vrai terminal (pas un pipe)
+    just install          # installe la commande de l'utilisateur (sur demande)
 
 **`just dev` est moins strict que la CI** (son clippy n'échoue pas sur les
 warnings). Avant tout commit, lancer aussi la commande exacte de la CI :

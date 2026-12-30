@@ -76,23 +76,22 @@ sudo pacman -S smbclient rust git
 
 ```bash
 # Cloner le dépôt
-git clone https://github.com/heelon/heelonbackup.git
+git clone https://github.com/ppaperso/heelonbackup.git
 cd heelonbackup
 
-# Construire en mode release (optimisé pour la production)
-cargo build --release
-
-# Installer le binaire globalement
-sudo cp target/release/heelonbackup /usr/local/bin/
-
-# Vérifier l'installation
-heelonbackup --version
+# Compiler, installer dans ~/.cargo/bin et vérifier la version active
+just install          # ou : bash scripts/install.sh
 ```
+
+Pour mettre à jour, lancez `git pull` puis de nouveau `just install`.
+`just build-release` seul ne met pas à jour la commande installée. Le script
+signale toute copie plus ancienne prioritaire dans votre PATH (par exemple dans
+`/usr/local/bin/`).
 
 #### Méthode 2 : En utilisant Cargo
 
 ```bash
-cargo install --git https://github.com/heelon/heelonbackup.git
+cargo install --git https://github.com/ppaperso/heelonbackup.git
 ```
 
 #### Méthode 3 : Téléchargement manuel

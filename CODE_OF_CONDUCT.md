@@ -135,7 +135,7 @@ For questions or concerns regarding this Code of Conduct, please contact the
 project maintainers at:
 
 - GitHub Issues:
-  [https://github.com/heelon/heelonbackup/issues](https://github.com/heelon/heelonbackup/issues)
+  [https://github.com/ppaperso/heelonbackup/issues](https://github.com/ppaperso/heelonbackup/issues)
 - Email: [maintainer@heelonbackup.dev](mailto:maintainer@heelonbackup.dev)
   (replace with actual contact)
 

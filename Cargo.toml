@@ -7,8 +7,8 @@ description = "Reliable backup tool for Linux to Synology NAS (BeeStation) via S
 rust-version = "1.101.0"
 license = "Apache-2.0"
 readme = "README.md"
-repository = "https://github.com/heelon/heelonbackup"
-documentation = "https://github.com/heelon/heelonbackup/blob/main/docs/user_guide.md"
+repository = "https://github.com/ppaperso/heelonbackup"
+documentation = "https://github.com/ppaperso/heelonbackup/blob/main/docs/user_guide.md"
 keywords = ["backup", "smb", "synology", "nas", "reliable"]
 categories = ["command-line-utilities", "filesystem", "backup"]
 
