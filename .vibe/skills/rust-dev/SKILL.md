@@ -31,8 +31,11 @@ licence Apache-2.0. Deux interfaces : une CLI complète
     ├── main.rs            # panic hook (stdout fermé → exit 141), délègue à cli::run()
     ├── lib.rs             # exports de la bibliothèque
     ├── error.rs           # BackupError / ConfigError (thiserror), BackupError::io(ctx, src)
-    ├── config.rs          # config JSON, environnement dev/prod (HEELONBACKUP_ENV), mot de
-    │                      # passe de session, section sealed (archives age)
+    ├── config/            # config JSON : mod.rs (structure Config, chargement/
+    │                      # sauvegarde, validation), environment.rs (dev/prod,
+    │                      # HEELONBACKUP_ENV), smb.rs (SmbConfig, SmbTarget, sécurité
+    │                      # des chemins distants), sealed.rs (archives age),
+    │                      # password.rs (mot de passe : session, prompt, env)
     ├── ui.rs              # say! (sortie service → stdout ou console), PROGRESS, LogWriter,
     │                      # active_bars, bytes/duration/rate/…, bannière
     ├── backup/            # scanner.rs (scan + exclusions globset), hasher.rs (SHA-256)
