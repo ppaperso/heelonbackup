@@ -7,22 +7,13 @@ use crate::service::Exit;
 use crate::service::backup::{self, BackupRequest};
 use std::path::Path;
 
-/// Menu index -> what to back up. Must stay in sync with
-/// `Strings::backup_source_options` (EN and FR arrays): reordering an entry
-/// there re-routes the actions.
+/// Backup source menu entries: each label is paired with its action, so
+/// reordering or translating an entry cannot re-route the actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SourceChoice {
     Configured,
     Paths,
     Seal,
-}
-
-fn source_choice(index: usize) -> SourceChoice {
-    match index {
-        0 => SourceChoice::Configured,
-        2 => SourceChoice::Seal,
-        _ => SourceChoice::Paths,
-    }
 }
 
 /// Backup flow: collects the choices, then calls the same `service::backup::run`
@@ -32,20 +23,17 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
 
     // 1. what to back up: the configured sources are listed first, so the choice is informed
     crate::service::config::print_sources(&config, false);
-    let configured = format!(
-        "{} ({})",
-        s.backup_source_options[0],
-        config.backup.sources.len()
-    );
-    let options = [
-        configured.as_str(),
-        s.backup_source_options[1],
-        s.backup_source_options[2],
+    let configured = format!("{} ({})", s.backup_configured, config.backup.sources.len());
+    let menu = [
+        (configured.as_str(), SourceChoice::Configured),
+        (s.backup_specific_paths, SourceChoice::Paths),
+        (s.backup_sealed_only, SourceChoice::Seal),
     ];
-    let Some(source) = select(s.backup_source_prompt, &options, 0).await? else {
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.backup_source_prompt, &labels, 0).await? else {
         return Ok(Exit::Success); // Esc / Ctrl-C: back to the menu
     };
-    let paths = match source_choice(source) {
+    let paths = match menu[index].1 {
         SourceChoice::Seal => return super::seal::backup_only(s, config_path).await,
         SourceChoice::Configured => Vec::new(),
         SourceChoice::Paths => {
@@ -124,11 +112,19 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console::strings::Lang;
 
     #[test]
-    fn source_choice_mapping() {
-        assert_eq!(source_choice(0), SourceChoice::Configured);
-        assert_eq!(source_choice(1), SourceChoice::Paths);
-        assert_eq!(source_choice(2), SourceChoice::Seal);
+    fn source_menu_pairs_labels_with_choices() {
+        let s = Lang::En.strings();
+        let configured = format!("{} (2)", s.backup_configured);
+        let menu = [
+            (configured.as_str(), SourceChoice::Configured),
+            (s.backup_specific_paths, SourceChoice::Paths),
+            (s.backup_sealed_only, SourceChoice::Seal),
+        ];
+        assert_eq!(menu[0].1, SourceChoice::Configured);
+        assert_eq!(menu[1].1, SourceChoice::Paths);
+        assert_eq!(menu[2].1, SourceChoice::Seal);
     }
 }

@@ -8,10 +8,10 @@ use crate::service::{self, Exit};
 use crate::ui;
 use std::path::Path;
 
-/// Main menu choice. Must stay in sync with `Strings::config_options`
-/// (EN and FR arrays): reordering an entry there re-routes the actions.
+/// Configuration menu entries: each label is paired with its action, so
+/// reordering or translating an entry cannot re-route the actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ConfigChoice {
+pub(crate) enum ConfigChoice {
     Show,
     Sources,
     Check,
@@ -21,20 +21,19 @@ enum ConfigChoice {
     Seal,
 }
 
-fn config_choice(index: usize) -> ConfigChoice {
-    match index {
-        0 => ConfigChoice::Show,
-        1 => ConfigChoice::Sources,
-        2 => ConfigChoice::Check,
-        3 => ConfigChoice::Path,
-        4 => ConfigChoice::EditGuided,
-        6 => ConfigChoice::Seal,
-        _ => ConfigChoice::EditEditor,
-    }
+pub(crate) fn config_menu(s: &Strings) -> [(&'static str, ConfigChoice); 7] {
+    [
+        (s.config_show, ConfigChoice::Show),
+        (s.config_sources, ConfigChoice::Sources),
+        (s.config_check, ConfigChoice::Check),
+        (s.config_path, ConfigChoice::Path),
+        (s.config_edit_common, ConfigChoice::EditGuided),
+        (s.config_edit_editor, ConfigChoice::EditEditor),
+        (s.config_seal, ConfigChoice::Seal),
+    ]
 }
 
-/// Edit menu choice. Must stay in sync with `Strings::config_edit_options`
-/// (EN and FR arrays).
+/// Edit menu entries, paired the same way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EditChoice {
     Url,
@@ -48,19 +47,18 @@ enum EditChoice {
     Retention,
 }
 
-fn edit_choice(index: usize) -> Option<EditChoice> {
-    match index {
-        0 => Some(EditChoice::Url),
-        1 => Some(EditChoice::Username),
-        2 => Some(EditChoice::Workgroup),
-        3 => Some(EditChoice::Keyring),
-        4 => Some(EditChoice::Encrypt),
-        5 => Some(EditChoice::Sources),
-        6 => Some(EditChoice::Excludes),
-        7 => Some(EditChoice::BaseDir),
-        8 => Some(EditChoice::Retention),
-        _ => None,
-    }
+fn edit_menu(s: &Strings) -> [(&'static str, EditChoice); 9] {
+    [
+        (s.edit_url, EditChoice::Url),
+        (s.edit_username, EditChoice::Username),
+        (s.edit_workgroup, EditChoice::Workgroup),
+        (s.edit_keyring, EditChoice::Keyring),
+        (s.edit_encrypt, EditChoice::Encrypt),
+        (s.edit_sources, EditChoice::Sources),
+        (s.edit_excludes, EditChoice::Excludes),
+        (s.edit_base_dir, EditChoice::BaseDir),
+        (s.edit_retention, EditChoice::Retention),
+    ]
 }
 
 /// True for the SMB connection settings: changing them invalidates the
@@ -79,10 +77,12 @@ fn resets_password(choice: EditChoice) -> bool {
 /// Configuration flow: delegates to the shared `service::config` actions.
 /// The editor needs the real terminal: the dashboard steps aside while it runs.
 pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit> {
-    let Some(index) = select(s.config_prompt, &s.config_options, 0).await? else {
+    let menu = config_menu(s);
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.config_prompt, &labels, 0).await? else {
         return Ok(Exit::Success); // Esc / Ctrl-C: back to the menu
     };
-    match config_choice(index) {
+    match menu[index].1 {
         ConfigChoice::EditGuided => edit_common(s, config_path).await,
         ConfigChoice::Seal => super::seal::configure(s, config_path).await,
         choice => {
@@ -106,12 +106,12 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
 
 async fn edit_common(s: &'static Strings, config_path: &Path) -> Result<Exit> {
     let mut config = Config::load(config_path)?;
-    let Some(index) = select(s.config_edit_prompt, &s.config_edit_options, 0).await? else {
+    let menu = edit_menu(s);
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.config_edit_prompt, &labels, 0).await? else {
         return Ok(Exit::Success);
     };
-    let Some(choice) = edit_choice(index) else {
-        return Ok(Exit::Success);
-    };
+    let choice = menu[index].1;
     let reset_password = resets_password(choice);
     let changed = match choice {
         EditChoice::Url => set_text(s.config_url_prompt, &mut config.smb.url).await?,
@@ -211,8 +211,12 @@ async fn set_bool(s: &Strings, title: &str, value: &mut bool) -> Result<bool> {
     Ok(true)
 }
 
-/// `Strings::config_list_options`: 0 = add an entry, 1 = remove one
-const LIST_ADD: usize = 0;
+/// List edit menu entries, paired the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListAction {
+    Add,
+    Remove,
+}
 
 async fn edit_list(
     s: &Strings,
@@ -220,10 +224,15 @@ async fn edit_list(
     add_title: &str,
     remove_title: &str,
 ) -> Result<bool> {
-    let Some(action) = select(s.config_edit_prompt, &s.config_list_options, 0).await? else {
+    let menu = [
+        (s.list_add, ListAction::Add),
+        (s.list_remove, ListAction::Remove),
+    ];
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.config_edit_prompt, &labels, 0).await? else {
         return Ok(false);
     };
-    if action == LIST_ADD {
+    if menu[index].1 == ListAction::Add {
         let Some(entry) = input(add_title, None).await? else {
             return Ok(false);
         };
@@ -277,23 +286,34 @@ mod tests {
     }
 
     #[test]
-    fn config_choice_mapping() {
-        assert_eq!(config_choice(0), ConfigChoice::Show);
-        assert_eq!(config_choice(1), ConfigChoice::Sources);
-        assert_eq!(config_choice(2), ConfigChoice::Check);
-        assert_eq!(config_choice(3), ConfigChoice::Path);
-        assert_eq!(config_choice(4), ConfigChoice::EditGuided);
-        assert_eq!(config_choice(5), ConfigChoice::EditEditor);
-        assert_eq!(config_choice(6), ConfigChoice::Seal);
-        assert_eq!(config_choice(99), ConfigChoice::EditEditor);
+    fn config_menu_pairs_labels_with_choices() {
+        let menu = config_menu(Lang::En.strings());
+        assert_eq!(menu.len(), 7);
+        assert_eq!(menu[0].1, ConfigChoice::Show);
+        assert_eq!(menu[1].1, ConfigChoice::Sources);
+        assert_eq!(menu[2].1, ConfigChoice::Check);
+        assert_eq!(menu[3].1, ConfigChoice::Path);
+        assert_eq!(menu[4].1, ConfigChoice::EditGuided);
+        assert_eq!(menu[5].1, ConfigChoice::EditEditor);
+        assert_eq!(menu[6].1, ConfigChoice::Seal);
+        // both languages expose the same choices in the same order
+        let fr = config_menu(Lang::Fr.strings());
+        for (en, fr) in menu.iter().zip(fr.iter()) {
+            assert_eq!(en.1, fr.1);
+        }
     }
 
     #[test]
-    fn edit_choice_mapping() {
-        assert_eq!(edit_choice(0), Some(EditChoice::Url));
-        assert_eq!(edit_choice(4), Some(EditChoice::Encrypt));
-        assert_eq!(edit_choice(8), Some(EditChoice::Retention));
-        assert_eq!(edit_choice(9), None);
+    fn edit_menu_pairs_labels_with_choices() {
+        let menu = edit_menu(Lang::En.strings());
+        assert_eq!(menu.len(), 9);
+        assert_eq!(menu[0].1, EditChoice::Url);
+        assert_eq!(menu[4].1, EditChoice::Encrypt);
+        assert_eq!(menu[8].1, EditChoice::Retention);
+        let fr = edit_menu(Lang::Fr.strings());
+        for (en, fr) in menu.iter().zip(fr.iter()) {
+            assert_eq!(en.1, fr.1);
+        }
         assert!(resets_password(EditChoice::Url));
         assert!(resets_password(EditChoice::Encrypt));
         assert!(!resets_password(EditChoice::Sources));

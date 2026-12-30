@@ -6,15 +6,36 @@ use crate::error::{BackupError, Result};
 use crate::service::{Exit, seal};
 use std::path::Path;
 
+/// Seal menu entries: each label is paired with its action, so reordering
+/// or translating an entry cannot re-route the actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SealAction {
+    CreateArchives,
+    BackupOnly,
+    AddSource,
+    StorePassphrase,
+}
+
+fn seal_menu(s: &Strings) -> [(&'static str, SealAction); 4] {
+    [
+        (s.seal_create_archives, SealAction::CreateArchives),
+        (s.seal_backup_only, SealAction::BackupOnly),
+        (s.seal_add_source, SealAction::AddSource),
+        (s.seal_store_passphrase, SealAction::StorePassphrase),
+    ]
+}
+
 pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit> {
-    let Some(action) = select(s.seal_action_prompt, &s.seal_options, 0).await? else {
+    let menu = seal_menu(s);
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.seal_action_prompt, &labels, 0).await? else {
         return Ok(Exit::Success);
     };
-    match action {
-        1 => return backup_only(s, config_path).await,
-        2 => return configure(s, config_path).await,
-        3 => return set_passphrase(s, config_path).await,
-        _ => {}
+    match menu[index].1 {
+        SealAction::BackupOnly => return backup_only(s, config_path).await,
+        SealAction::AddSource => return configure(s, config_path).await,
+        SealAction::StorePassphrase => return set_passphrase(s, config_path).await,
+        SealAction::CreateArchives => {}
     }
     let config = Config::load(config_path)?;
     seal::run(&config, true).await?;
@@ -105,6 +126,21 @@ mod tests {
     use crate::console::prompt::{self, Answer, Kind, Request};
     use crate::console::strings::Lang;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn seal_menu_pairs_labels_with_actions() {
+        let menu = seal_menu(Lang::En.strings());
+        assert_eq!(menu.len(), 4);
+        assert_eq!(menu[0].1, SealAction::CreateArchives);
+        assert_eq!(menu[1].1, SealAction::BackupOnly);
+        assert_eq!(menu[2].1, SealAction::AddSource);
+        assert_eq!(menu[3].1, SealAction::StorePassphrase);
+        // both languages expose the same actions in the same order
+        let fr = seal_menu(Lang::Fr.strings());
+        for (en, fr) in menu.iter().zip(fr.iter()) {
+            assert_eq!(en.1, fr.1);
+        }
+    }
 
     async fn answer(rx: &mut mpsc::UnboundedReceiver<Request>, text: Answer, masked: bool) {
         let request = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
