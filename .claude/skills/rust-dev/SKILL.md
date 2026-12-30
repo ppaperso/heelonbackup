@@ -1,6 +1,12 @@
 ---
 name: rust-dev
-description: Conventions, architecture et workflow de développement de HeelonBackup (Rust, sauvegarde Linux → NAS Synology via SMB). À charger AVANT toute tâche de code dans ce dépôt — implémentation, refactoring, tests, correction de bug, revue, mise à jour de dépendances, documentation, commit ou PR — et dès qu'il est question de la CLI, de la console interactive, du justfile, de smbclient ou du NAS.
+description: >-
+  Conventions, architecture et workflow de développement de HeelonBackup (Rust,
+  sauvegarde Linux → NAS Synology via SMB, CLI + console ratatui, archives
+  scellées age). À charger AVANT toute tâche de code dans ce dépôt —
+  implémentation, refactoring, tests, correction de bug, revue, mise à jour de
+  dépendances, documentation, commit ou PR — et dès qu'il est question de la
+  CLI, de la console, du justfile, de smbclient, du sceau (seal) ou du NAS.
 ---
 
 # HeelonBackup — conventions de développement
@@ -10,10 +16,12 @@ d'hygiène ci-dessous.
 
 ## Projet
 
-Outil de sauvegarde fiable, Linux → Synology NAS (BeeStation) via SMB. Rust
-**édition 2024**, **MSRV 1.100.1** (`rust-version` dans `Cargo.toml`), licence
-Apache-2.0. Deux interfaces : une CLI complète (`heelonbackup <sous-commande>`)
-et une **console interactive** (`heelonbackup` sans argument).
+Outil de sauvegarde fiable, Linux → Synology NAS via SMB. Rust **édition 2024**,
+**MSRV 1.101.0** (`rust-version` dans `Cargo.toml`, vérifié par la CI),
+licence Apache-2.0. Deux interfaces : une CLI complète
+(`heelonbackup <sous-commande>`) et une **console interactive** plein écran
+(`heelonbackup` sans argument). Sources sensibles scellées en archives chiffrées
+`age` (sous-commande `seal`, config `sealed`).
 
 ## Architecture
 
@@ -23,21 +31,24 @@ et une **console interactive** (`heelonbackup` sans argument).
     ├── main.rs            # panic hook (stdout fermé → exit 141), délègue à cli::run()
     ├── lib.rs             # exports de la bibliothèque
     ├── error.rs           # BackupError / ConfigError (thiserror), BackupError::io(ctx, src)
-    ├── config.rs          # config JSON, environnement dev/prod (HEELONBACKUP_ENV), mot de passe
+    ├── config.rs          # config JSON, environnement dev/prod (HEELONBACKUP_ENV), mot de
+    │                      # passe de session, section sealed (archives age)
     ├── ui.rs              # say! (sortie service → stdout ou console), PROGRESS, LogWriter,
     │                      # active_bars, bytes/duration/rate/…, bannière
     ├── backup/            # scanner.rs (scan + exclusions globset), hasher.rs (SHA-256)
     ├── storage/           # smb_client.rs (+ probe TCP du NAS), transfer.rs, backup_manifest.rs
     ├── service/           # orchestration partagée CLI/console : backup, restore, verify,
-    │                      # status, config, remote (connexion SMB + manifestes distants) ;
+    │                      # status, config, remote (connexion SMB + manifestes distants),
+    │                      # seal (archives age), keyring (secret-tool), history (rétention) ;
     │                      # mod.rs : enum Exit (0 ok, 1 échec, 2 avertissements, 130 interrompu),
     │                      # interrupted() / request_interrupt() (arrêt des transferts)
     ├── cli/               # clap ; une commande par fichier : backup, restore, verify,
-    │                      # status, config_cmd, common ; run() async dans mod.rs
+    │                      # status, config_cmd, seal, history, common ; run() async dans mod.rs
     └── console/           # tableau de bord ratatui : mod.rs (boucle, terminal, sonde NAS),
                            # app.rs (état + touches, pur), view.rs (rendu), prompt.rs
-                           # (dialogues flux ↔ dashboard), un fichier par flux,
-                           # strings.rs (libellés EN/FR), validate.rs (validateurs purs)
+                           # (dialogues flux ↔ dashboard), un fichier par flux (backup,
+                           # restore, verify, status, config, seal), strings.rs (libellés
+                           # EN/FR), validate.rs (validateurs purs)
 
 <!-- markdownlint-enable MD013 -->
 
@@ -72,11 +83,16 @@ Règles de placement :
   d'`anyhow` dans le code (la dépendance n'est utilisée nulle part).
 - **Async** : `#[tokio::main]`, smbclient en processus enfant
   (`tokio::process`), parallélisme via `backup.workers`. Le travail CPU/bloquant
-  (hash, éditeur externe) tourne dans `spawn_blocking` ; l'interruption passe
-  par `tokio::select!` contre `service::interrupted()`.
+  (hash, scan, éditeur externe) tourne dans `spawn_blocking` ; l'interruption
+  passe par `tokio::select!` contre `service::interrupted()`.
 - **Sérialisation** : `serde` dérivé, JSON via `serde_json`. Config prod :
   `~/.config/heelonbackup/config.json` (dev : `.heelonbackup/config.json`). Clé
   `language: "en"|"fr"` (défaut `en`), rejetée si invalide.
+- **Temps** : `jiff` (feature serde) pour dates, durées et horodatages des
+  manifestes — plus `chrono`.
+- **Archives scellées** : `age` (passphrase, scrypt) + `tar`/`flate2` pour les
+  sources sensibles (`service/seal.rs`, config `sealed`, CLI `seal`). Ne jamais
+  contourner le chiffrement ni écrire une source scellée en clair.
 - **Formatage terminal** : helpers de `ui.rs` (`bytes`, `duration`, `rate`,
   `estimate`, `spinner`, `transfer_bar`). Ne pas réimplémenter.
 - **Doc** : `//!` en tête de module, `///` sur les éléments publics, en anglais,
@@ -153,10 +169,11 @@ Règles de placement :
 Toujours via le justfile (il fixe `HEELONBACKUP_ENV=dev`) :
 
     just dev              # build + test + clippy + fmt --check
-    just test             # ou ciblé : just test-scanner | test-hasher | test-transfer
+    # ou ciblé : just test-scanner | test-hasher | test-transfer
+    just test
     just fmt-fix          # corriger le formatage
     just audit            # cargo audit
-    just run --help       # args passés tels quels au binaire (pas de `--` intermédiaire)
+    just run --help       # args passés tels quels (pas de `--` intermédiaire)
     just run              # la console, dans un vrai terminal (pas un pipe)
 
 **`just dev` est moins strict que la CI** (son clippy n'échoue pas sur les
@@ -195,9 +212,10 @@ au moins un dry-run ; toute modification du hasher par `just test-hasher`.
 
 Après chaque modification de code, faire aussi valider par l'utilisateur la
 chaîne réelle en dev : `just nas-test-preview`, `just nas-test-backup`, puis
-`just nas-test-restore <backup>`. Cette dernière vérifie les empreintes, restaure
-et compare les fichiers. Le dry-run seul ne suffit pas. Si le test réel n'a pas
-pu être effectué, le signaler explicitement comme validation en attente.
+`just nas-test-restore <backup>`. Cette dernière vérifie les empreintes,
+restaure et compare les fichiers. Le dry-run seul ne suffit pas. Si le test
+réel n'a pas pu être effectué, le signaler explicitement comme validation en
+attente.
 
 ## Maintenance des dépendances — le projet doit rester à jour
 
@@ -206,7 +224,8 @@ Une fois par session de travail (et systématiquement avant une PR) :
 1. Lister les mises à jour : `cargo update --dry-run --verbose` (compatibles +
    versions majeures disponibles), puis `just audit`.
    (`cargo outdated`/`cargo upgrade` ne sont pas installés : ne pas les supposer
-   présents.)
+   présents ; la recette `just update` bascule sur `cargo update` si
+   `cargo-edit` est absent.)
 2. **Patch/mineure** : `cargo update` sans discussion. Pour relever une
    contrainte dans `Cargo.toml`, éditer la version à la main.
 3. **Majeure** : lire le changelog, adapter le code aux breaking changes, puis
@@ -214,12 +233,30 @@ Une fois par session de travail (et systématiquement avant une PR) :
    jamais laisser une migration à moitié faite : la terminer dans le même commit
    `chore(deps):` ou la signaler comme tâche séparée avec les breaking changes
    identifiés.
-4. `Cargo.lock` reste commité. Le **MSRV 1.100.1** doit tenir : une crate
-   exigeant `rust-version` > 1.100.1 est refusée ou soumise à décision
+4. `Cargo.lock` reste commité. Le **MSRV 1.101.0** doit tenir : une crate
+   exigeant `rust-version` > 1.101.0 est refusée ou soumise à décision
    explicite de l'utilisateur. La CI vérifie aussi le MSRV avec `--locked`.
 5. Commit dédié `chore(deps): …`, jamais mélangé avec du fonctionnel.
 6. Vulnérabilité connue (`cargo audit` rouge) : la mise à jour passe **avant**
    toute autre tâche.
+
+## Skills synchronisés — ne jamais les laisser diverger
+
+Les skills de ce dépôt existent en trois copies **byte-identiques**, une par
+agent : `.claude/skills/` (Claude Code), `.github/skills/` (Copilot) et
+`.vibe/skills/` (Vibe). **`.claude/skills/` est la copie canonique** : c'est la
+seule à éditer à la main.
+
+- Toute modification d'un skill : éditer `.claude/skills/<nom>/SKILL.md`, puis
+  lancer `just skills-sync` (recopie vers `.github/skills/` et `.vibe/skills/`).
+- `just skills-check` vérifie que les trois copies sont identiques ; **la CI
+  échoue si elles divergent** — ne jamais committer une copie modifiée à part.
+- Le frontmatter se limite à `name` + `description` (sous-ensemble commun aux
+  trois agents) pour que les fichiers restent identiques octet pour octet.
+- Après un `git pull`, lancer `just skills-sync` si `.vibe/skills/` semble en
+  retard.
+- En cas d'écart entre un skill et le code réel : corriger le skill canonique
+  dans le même commit que le code (règle « la doc décrit le code réel »).
 
 ## Documentation
 
@@ -231,22 +268,25 @@ Une fois par session de travail (et systématiquement avant une PR) :
   `config.example.json` (valeurs d'exemple uniquement).
 - **La doc décrit le code réel** : en cas d'écart doc/code, le signaler à
   l'utilisateur avec une recommandation (implémenter vs corriger la doc), ne
-  jamais laisser les deux diverger silencieusement.
+  jamais laisser les deux diverger silencieusement. Même règle pour les skills
+  (voir « Skills synchronisés »).
 
 ## Hygiène du dépôt public — en permanence
 
 Projet open source : **aucune information personnelle réelle**.
 
 - **IP du NAS et de tout équipement** : exclusivement `192.168.1.100` (IP
-  d'exemple) dans docs, exemples et commentaires.
+  d'exemple) dans docs, exemples et commentaires ; hostname d'exemple
+  `nas.example.local`.
 - **Secrets** : jamais de mot de passe, token ou credential réel, même en
   commentaire. Placeholders : `your_password`, `your_username`.
 - **Chemins personnels** : le chemin du home réel n'est toléré que dans les
   recettes personnelles du justfile (celles listées comme interdites à l'agent).
   Tout nouvel exemple utilise `/home/user` ou `~`.
 - **Avant tout commit** : relire `git status` et `git diff --staged` ; jamais de
-  `git add -A` sans relecture. `.env`, `.heelonbackup/` et
-  `.claude/settings.local.json` ne doivent jamais être suivis.
+  `git add -A` sans relecture. `.env`, `.heelonbackup/`, `.vibe/` (hors
+  `.vibe/skills/`) et `.claude/settings.local.json` ne doivent jamais être
+  suivis.
 - Toute information personnelle découverte est corrigée dans le même commit, ou
   escaladée immédiatement.
 

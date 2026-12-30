@@ -9,7 +9,8 @@ description: >-
 
 ## Vérification
 
-L'extension VS Code `davidanson.vscode-markdownlint` vérifie les fichiers ouverts.
+L'extension VS Code `davidanson.vscode-markdownlint` vérifie les fichiers
+ouverts.
 Ses réglages utilisateur ou espace de travail peuvent modifier les règles.
 Le dépôt ne fournit pas de configuration Markdownlint : appliquer les règles par
 défaut et ne pas les désactiver globalement pour masquer des problèmes.
@@ -24,9 +25,11 @@ npx --yes markdownlint-cli2@0.24.2 \
 
 Cette version utilise markdownlint 0.42.2, comme l'extension 0.63.1. Adapter la
 version si l'extension est mise à jour. `npx` peut nécessiter un accès réseau ;
-il ne crée pas de dépendance dans le dépôt. La commande inclut les skills locaux
-de `.vibe/`, ignorés par Git. Ne pas parcourir `target/`, `.heelonbackup/` ou
-les dépendances téléchargées. Objectif : zéro erreur et zéro avertissement.
+il ne crée pas de dépendance dans le dépôt. La commande couvre les skills des
+trois agents (`.claude/`, `.github/`, `.vibe/`), dont les copies doivent rester
+byte-identiques (voir la section « Skills synchronisés » du skill `rust-dev`).
+Ne pas parcourir `target/`, `.heelonbackup/` ou les dépendances téléchargées.
+Objectif : zéro erreur et zéro avertissement.
 
 ## Structure et règles
 

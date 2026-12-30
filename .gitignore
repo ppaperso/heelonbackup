@@ -32,7 +32,10 @@ Thumbs.db
 .env.*.local
 
 # Agent tooling (session-local configuration, never committed)
-.vibe/
+# .vibe/skills/ IS tracked: it must stay byte-identical with .claude/skills/
+# and .github/skills/ (enforced by `just skills-check` and the CI).
+.vibe/*
+!.vibe/skills/
 .claude/settings.local.json
 
 # Local NAS test restores
