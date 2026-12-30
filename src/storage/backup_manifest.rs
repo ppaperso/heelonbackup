@@ -302,7 +302,7 @@ impl BackupManifest {
     /// Average throughput in bytes per second
     pub fn throughput(&self) -> Option<f64> {
         let secs = self.duration()?.as_secs_f64();
-        (secs > 0.0).then(|| self.total_size as f64 / secs)
+        (secs > 0.0).then_some(self.total_size as f64 / secs)
     }
 
     /// Same document without the file list, with truncated issue lists

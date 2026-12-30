@@ -49,22 +49,22 @@ jobs:
       run: cargo +stable clippy --all-targets --all-features -- -D warnings
 
   msrv:
-    name: MSRV (1.100.1)
+    name: MSRV (1.101.0)
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7.0.1
 
-    - name: Install Rust 1.100.1
+    - name: Install Rust 1.101.0
       uses: dtolnay/rust-toolchain@stable
       with:
-        toolchain: 1.100.1
+        toolchain: 1.101.0
 
     - name: Cache dependencies
       uses: Swatinem/rust-cache@v2
 
     # --locked: check the committed Cargo.lock as is. Cargo refuses to build any
     # dependency whose rust-version is above the active toolchain, so this job
-    # fails as soon as a dependency requires more than 1.100.1.
+    # fails as soon as a dependency requires more than 1.101.0.
     - name: Check
       run: cargo check --locked --all-targets --verbose
 
