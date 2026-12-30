@@ -7,6 +7,7 @@
 use crate::config::{Config, SmbTarget, is_safe_for_smbclient};
 use crate::error::{BackupError, Result};
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -18,6 +19,24 @@ const SMBCLIENT: &str = "smbclient";
 
 /// SMB port used when the URL does not give one
 pub const SMB_PORT: u16 = 445;
+
+/// Maximum size of a file downloaded from the NAS into memory (manifests,
+/// summaries): a malicious NAS must not exhaust memory with an endless file
+const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Read a downloaded file into memory, refusing files above
+/// [`MAX_DOWNLOAD_BYTES`]
+pub(crate) fn read_downloaded(path: &Path) -> Result<Vec<u8>> {
+    let size = std::fs::metadata(path)
+        .map_err(|e| BackupError::io("cannot inspect downloaded file", e))?
+        .len();
+    if size > MAX_DOWNLOAD_BYTES {
+        return Err(BackupError::SmbProtocol(format!(
+            "downloaded file too large ({size} bytes, limit {MAX_DOWNLOAD_BYTES})"
+        )));
+    }
+    std::fs::read(path).map_err(|e| BackupError::io("cannot read downloaded file", e))
+}
 
 /// Result of [`probe`]: can the NAS be reached on its SMB port?
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,7 +385,7 @@ impl SmbClient {
                     .unwrap_or("no confirmation from smbclient")
             )));
         }
-        std::fs::read(&local).map_err(|e| BackupError::io("cannot read downloaded file", e))
+        read_downloaded(&local)
     }
 
     /// List a remote directory (relative to the share root). A missing directory is empty.
@@ -710,5 +729,21 @@ mod tests {
             probe(&target, timeout).await,
             Reachability::Offline(_)
         ));
+    }
+
+    #[test]
+    fn read_downloaded_refuses_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_DOWNLOAD_BYTES + 1)
+            .unwrap();
+        let err = read_downloaded(&big).unwrap_err();
+        assert!(err.to_string().contains("too large"), "unexpected: {err}");
+
+        let small = dir.path().join("small");
+        std::fs::write(&small, b"hello").unwrap();
+        assert_eq!(read_downloaded(&small).unwrap(), b"hello");
     }
 }

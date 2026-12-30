@@ -113,7 +113,7 @@ pub async fn load_summaries(
     Ok(names
         .into_iter()
         .map(|name| {
-            let summary = std::fs::read(tmp.path().join(&name))
+            let summary = smb_client::read_downloaded(&tmp.path().join(&name))
                 .ok()
                 .and_then(|b| parse_manifest(&b, base).ok());
             (name, summary)
