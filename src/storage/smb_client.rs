@@ -602,8 +602,8 @@ mod tests {
     fn password_is_passed_via_env_never_on_the_command_line() {
         let client = SmbClient {
             target: SmbTarget::parse("smb://nas.local/backup").unwrap(),
-            username: "patrickp44".into(),
-            password: "s3cr%et $x \"q\"".into(),
+            username: "testuser".into(),
+            password: "t3st%p@ss $x \"q\"".into(),
             workgroup: None,
             timeout: 30,
             encrypt: true,
@@ -613,14 +613,14 @@ mod tests {
         let std_cmd = cmd.as_std();
         for arg in std_cmd.get_args() {
             assert!(
-                !arg.to_string_lossy().contains("s3cr"),
+                !arg.to_string_lossy().contains("t3st"),
                 "password leaked into smbclient args"
             );
         }
         assert!(
             std_cmd
                 .get_envs()
-                .any(|(k, v)| k == "PASSWD" && v == Some("s3cr%et $x \"q\"".as_ref()))
+                .any(|(k, v)| k == "PASSWD" && v == Some("t3st%p@ss $x \"q\"".as_ref()))
         );
     }
 

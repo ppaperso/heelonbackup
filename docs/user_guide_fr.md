@@ -452,11 +452,11 @@ compromis.
 ### Rechercher les anciennes clés privées sur un partage monté
 
 ```bash
-just scan-cles-nas /mnt/beestation
+just scan-cles-nas /mnt/nas
 # Analyse de toutes les tailles (plus lent) :
-MAX_BYTES=0 just scan-cles-nas /mnt/beestation
+MAX_BYTES=0 just scan-cles-nas /mnt/nas
 # Rapport sans barre de progression dans le fichier :
-just scan-cles-nas /mnt/beestation > rapport-cles.txt
+just scan-cles-nas /mnt/nas > rapport-cles.txt
 ```
 
 Le script exige Python 3.15.0 minimum, avec `python3.15` disponible dans le

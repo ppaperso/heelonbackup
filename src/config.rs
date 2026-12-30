@@ -370,7 +370,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             smb: SmbConfig {
-                url: "smb://beestation.local/backup".to_string(),
+                url: "smb://192.168.1.100/backup".to_string(),
                 username: std::env::var("USER").unwrap_or_else(|_| "admin".to_string()),
                 password: None,
                 keyring: false,

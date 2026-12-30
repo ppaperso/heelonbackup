@@ -440,11 +440,11 @@ exposed private keys if the NAS or its accounts may have been compromised.
 ### Finding Old Private Keys on a Mounted Share
 
 ```bash
-just scan-cles-nas /mnt/beestation
+just scan-cles-nas /mnt/nas
 # Read all file sizes (slower):
-MAX_BYTES=0 just scan-cles-nas /mnt/beestation
+MAX_BYTES=0 just scan-cles-nas /mnt/nas
 # Keep the progress bar out of the saved report:
-just scan-cles-nas /mnt/beestation > key-report.txt
+just scan-cles-nas /mnt/nas > key-report.txt
 ```
 
 The script requires Python 3.15.0 minimum, with `python3.15` available on PATH,

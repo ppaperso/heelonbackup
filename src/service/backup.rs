@@ -1480,23 +1480,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let issues = vec![
             FileIssue {
-                path: "/data/vm/disk one.qcow2".into(),
+                path: "/home/user/disk one.qcow2".into(),
                 reason: "cannot read".into(),
             },
             FileIssue {
-                path: "/data/vm/it's.qcow2".into(),
+                path: "/home/user/it's.qcow2".into(),
                 reason: "cannot read".into(),
             },
         ];
-        let path = write_fix_script(dir.path(), "patrick", &issues).unwrap();
+        let path = write_fix_script(dir.path(), "user", &issues).unwrap();
         let script = std::fs::read_to_string(path).unwrap();
         assert!(script.starts_with("#!/usr/bin/env bash"));
         assert!(
-            script.contains("sudo setfacl -m u:patrick:r-- '/data/vm/disk one.qcow2'"),
+            script.contains("sudo setfacl -m u:user:r-- '/home/user/disk one.qcow2'"),
             "paths with spaces are quoted: {script}"
         );
         assert!(
-            script.contains("'/data/vm/it'\\''s.qcow2'"),
+            script.contains("'/home/user/it'\\''s.qcow2'"),
             "single quotes in paths are escaped: {script}"
         );
     }
