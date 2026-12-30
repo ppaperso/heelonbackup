@@ -33,15 +33,38 @@ via SMB.
   (`backup.incremental`, `--incremental`). See
   [incremental backups](docs/user_guide.md#incremental-backups).
 
-### Release notes — Unreleased
+### Release notes — 0.4.1
+
+Includes the changes made since 0.4.0, which was not tagged.
+
+**Before upgrading**: a configuration file that contains `smb.password` is now
+rejected. Remove the field and use the masked prompt, the session keyring, or
+`HEELONBACKUP_SMB_PASSWORD` for non-interactive runs.
+
+Backups that are kept and can be restored:
 
 - Retention deletes a backup without a readable summary only once the NAS
   confirms that it is incomplete, and nothing when an incremental chain cannot
   be followed. A network failure can no longer make it remove good backups.
 - Incremental backups check that the reused files are still on the NAS, and
   upload the missing or truncated ones again.
-- Manifests can describe close to 2 million files (previously about 250,000);
-  a backup whose manifest would exceed the limit now fails.
+- Manifests can describe close to 2 million files; a backup whose manifest would
+  exceed the limit now fails.
+
+New features:
+
+- Optional incremental backups: only new and changed files are transferred
+  (`backup.incremental`, `--incremental`, `--full`).
+- The dry run lists the files that cannot be read and writes a script granting
+  access to them.
+
+Security:
+
+- Manifests downloaded from the NAS are validated, and a restore never writes
+  outside its target folder.
+- The size of the files loaded into memory from the NAS is limited.
+
+Dependencies: Rust 1.101.0 and `rpassword` 8.0.
 
 ### Release notes — 0.4.0
 
