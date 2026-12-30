@@ -54,8 +54,12 @@ pub async fn connect(config: &Config) -> Result<SmbClient> {
     result
 }
 
-pub fn parse_manifest(bytes: &[u8]) -> Result<BackupManifest> {
-    Ok(serde_json::from_slice(bytes)?)
+/// Parse a manifest downloaded from the NAS and check that it stays inside
+/// the expected backup directory (`base`, relative to the share root)
+pub fn parse_manifest(bytes: &[u8], base: &str) -> Result<BackupManifest> {
+    let manifest: BackupManifest = serde_json::from_slice(bytes)?;
+    manifest.validate_within(base)?;
+    Ok(manifest)
 }
 
 /// Recursive listing of every data directory holding a manifest's files: the
@@ -111,7 +115,7 @@ pub async fn load_summaries(
         .map(|name| {
             let summary = std::fs::read(tmp.path().join(&name))
                 .ok()
-                .and_then(|b| parse_manifest(&b).ok());
+                .and_then(|b| parse_manifest(&b, base).ok());
             (name, summary)
         })
         .collect())
@@ -144,7 +148,7 @@ pub async fn resolve_backup(
                 )),
                 e => e,
             })?;
-        parse_manifest(&bytes)
+        parse_manifest(&bytes, &base)
     }
     .await;
     spinner.finish_and_clear();
@@ -158,7 +162,7 @@ async fn latest_usable(client: &SmbClient, base: &str) -> Result<String> {
             .await
         {
             Ok(bytes) => {
-                if parse_manifest(&bytes).is_ok_and(|m| m.status.is_usable()) {
+                if parse_manifest(&bytes, base).is_ok_and(|m| m.status.is_usable()) {
                     return Ok(name);
                 }
             }
@@ -169,4 +173,23 @@ async fn latest_usable(client: &SmbClient, base: &str) -> Result<String> {
     Err(BackupError::BackupNotFound(
         "no usable backup on the NAS (run `heelonbackup list`)".into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_manifest_validates_against_the_base() {
+        let manifest = BackupManifest::new(
+            "20260101_120000".into(),
+            "b/20260101_120000".into(),
+            "//h/s".into(),
+            vec![],
+        );
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        assert!(parse_manifest(&bytes, "b").is_ok());
+        assert!(parse_manifest(&bytes, "other").is_err());
+        assert!(parse_manifest(b"not json", "b").is_err());
+    }
 }

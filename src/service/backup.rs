@@ -249,7 +249,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     // Incremental backups (configured sources only) reuse the unchanged files of the
     // previous usable backup: only new and changed files are transferred.
     let (to_upload, reused, base_name) = if config.backup.incremental && request.paths.is_empty() {
-        match previous_manifest(&client, &base).await {
+        match previous_manifest(&client, &base).await? {
             Some((prev_name, prev)) => {
                 let (upload, reuse) = diff_against_previous(&report, &prev, &prev_name).await;
                 print_incremental_plan(&prev_name, &reuse, &upload);
@@ -474,34 +474,52 @@ async fn execute(
 
 /// Full manifest of the newest usable, non-partial backup on the NAS.
 /// Partial backups can be removed by retention at any time, so an incremental
-/// backup never bases itself on them. None: no usable previous backup.
-async fn previous_manifest(client: &SmbClient, base: &str) -> Option<(String, BackupManifest)> {
-    let names = remote::remote_backup_names(client, base).await.ok()?;
+/// backup never bases itself on them. Ok(None): no usable previous backup.
+/// Listing and download errors are propagated: a partial NAS failure must never
+/// silently turn an incremental backup into a full one. Unreadable summaries or
+/// manifests are skipped with a visible warning.
+async fn previous_manifest(
+    client: &SmbClient,
+    base: &str,
+) -> Result<Option<(String, BackupManifest)>> {
+    let names = remote::remote_backup_names(client, base).await?;
     for name in names {
-        let Ok(bytes) = client
+        let bytes = match client
             .download_bytes(&format!("{base}/{name}/{SUMMARY_FILE}"))
             .await
-        else {
-            continue;
+        {
+            Ok(bytes) => bytes,
+            Err(BackupError::BackupNotFound(_)) => continue, // incomplete backup
+            Err(e) => return Err(e),
         };
-        let Ok(summary) = remote::parse_manifest(&bytes) else {
-            continue;
+        let summary = match remote::parse_manifest(&bytes, base) {
+            Ok(summary) => summary,
+            Err(e) => {
+                ui::say!("⚠️  Ignoring unreadable summary of backup {name}: {e}");
+                continue;
+            }
         };
         if !summary.status.is_usable() || summary.partial {
             continue;
         }
-        let Ok(bytes) = client
+        let bytes = match client
             .download_bytes(&format!("{base}/{name}/{MANIFEST_FILE}"))
             .await
-        else {
-            continue;
+        {
+            Ok(bytes) => bytes,
+            Err(BackupError::BackupNotFound(_)) => continue, // incomplete backup
+            Err(e) => return Err(e),
         };
-        let Ok(manifest) = remote::parse_manifest(&bytes) else {
-            continue;
+        let manifest = match remote::parse_manifest(&bytes, base) {
+            Ok(manifest) => manifest,
+            Err(e) => {
+                ui::say!("⚠️  Ignoring unreadable manifest of backup {name}: {e}");
+                continue;
+            }
         };
-        return Some((name, manifest));
+        return Ok(Some((name, manifest)));
     }
-    None
+    Ok(None)
 }
 
 /// Compare the scan with the previous backup manifest. Returns the files to upload

@@ -32,6 +32,10 @@ pub enum BackupError {
     #[error("invalid manifest")]
     Manifest(#[from] serde_json::Error),
 
+    /// A manifest downloaded from the NAS failed the safety validation
+    #[error("invalid manifest: {0}")]
+    InvalidManifest(String),
+
     #[error("backup not found: {0}")]
     BackupNotFound(String),
 
