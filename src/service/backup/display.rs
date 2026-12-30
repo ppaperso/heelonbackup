@@ -29,6 +29,15 @@ pub(super) fn print_incremental_plan(
     );
 }
 
+/// Files of the previous backup that the NAS no longer holds
+pub(super) fn print_lost_files(lost: usize) {
+    if lost > 0 {
+        ui::say!(
+            "⚠️  {lost} file(s) of the previous backup are missing or truncated on the NAS: those still on this computer are uploaded again."
+        );
+    }
+}
+
 // ---- Display ----
 // Every line goes through `ui::say!`: printed as-is by the CLI, shown in the
 // terminal pane by the console.

@@ -260,7 +260,12 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     // previous usable backup: only new and changed files are transferred.
     let (to_upload, reused, base_name) = if config.backup.incremental && request.paths.is_empty() {
         match previous_manifest(&client, &base).await? {
-            Some((prev_name, prev)) => {
+            Some((prev_name, mut prev)) => {
+                let spinner = ui::spinner("Checking the previous backup on the NAS...");
+                let listed = remote::list_file_entries(&client, &prev).await;
+                spinner.finish_and_clear();
+                let lost = forget_lost_files(&mut prev, &RemoteFiles::new(listed?));
+                display::print_lost_files(lost);
                 let (upload, reuse) = diff_against_previous(&report, &prev, &prev_name).await;
                 display::print_incremental_plan(&prev_name, &reuse, &upload);
                 (upload, reuse, Some(prev_name))
@@ -530,6 +535,22 @@ async fn previous_manifest(
         return Ok(Some((name, manifest)));
     }
     Ok(None)
+}
+
+/// Remove from the previous manifest the files whose bytes are no longer on the NAS
+/// with the expected size, so that they are uploaded again. Reusing them would report
+/// every following backup as complete although these files cannot be restored.
+fn forget_lost_files(previous: &mut BackupManifest, stored: &RemoteFiles) -> usize {
+    let lost: Vec<String> = previous
+        .files
+        .iter()
+        .filter(|(key, info)| stored.size(&previous.remote_path(key)) != Some(info.size))
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in &lost {
+        previous.files.remove(key);
+    }
+    lost.len()
 }
 
 /// Compare the scan with the previous backup manifest. Returns the files to upload
@@ -846,6 +867,35 @@ mod tests {
         assert_eq!(touched_info.origin.as_deref(), Some("20260101_000000"));
         assert_eq!(touched_info.mtime, Some(200));
         assert_eq!(touched_info.sha256, world_sha);
+    }
+
+    #[test]
+    fn files_lost_on_the_nas_are_not_reused() {
+        use crate::storage::smb_client::RemoteEntry;
+        let mut previous = previous_with(
+            "20260102_000000",
+            &[
+                ("/h/kept", 5, Some(1), "aa"),
+                ("/h/old", 5, Some(1), "bb"),
+                ("/h/truncated", 5, Some(1), "cc"),
+                ("/h/missing", 5, Some(1), "dd"),
+            ],
+        );
+        // the bytes of `old` live in an earlier backup of the chain
+        previous.files.get_mut("/h/old").unwrap().origin = Some("20260101_000000".into());
+        let entry = |path: &str, size| RemoteEntry {
+            path: path.into(),
+            size,
+            is_dir: false,
+        };
+        let stored = RemoteFiles::new([
+            entry("b/20260102_000000/data/h/kept", 5),
+            entry("b/20260101_000000/data/h/old", 5),
+            entry("b/20260102_000000/data/h/truncated", 2),
+        ]);
+        assert_eq!(forget_lost_files(&mut previous, &stored), 2);
+        let left: Vec<&str> = previous.files.keys().map(String::as_str).collect();
+        assert_eq!(left, ["/h/kept", "/h/old"]);
     }
 
     #[tokio::test]
