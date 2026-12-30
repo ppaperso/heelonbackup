@@ -238,7 +238,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         let mut config = Config::default();
-        config.smb.password = Some("synthetic password".into());
         config.backup.sources = vec!["/tmp/example,with-comma".into()];
         config.save(&path).unwrap();
         let original = std::fs::read(&path).unwrap();
@@ -261,7 +260,6 @@ mod tests {
         prompt::connect(None);
         let saved = Config::load(&path).unwrap();
         assert!(saved.smb.keyring);
-        assert_eq!(saved.smb.password, config.smb.password);
         assert_eq!(saved.backup.sources, config.backup.sources);
     }
 

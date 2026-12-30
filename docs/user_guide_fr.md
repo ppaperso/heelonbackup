@@ -149,7 +149,6 @@ Voici une explication détaillée de toutes les options de configuration :
 | --- | --- | --- | --- | --- |
 | `url` | chaîne | Oui | - | URL du partage SMB (par ex., `smb://192.168.1.100/backup`) |
 | `username` | chaîne | Oui | - | Nom d'utilisateur pour l'authentification SMB |
-| `password` | chaîne | Non | null | Mot de passe (optionnel, préférer la variable d'environnement) |
 | `keyring` | booléen | Non | false | Active le trousseau de session pour SMB |
 | `workgroup` | chaîne | Non | null | Nom du groupe de travail ou domaine |
 | `timeout` | entier | Non | 30 | Délai d'attente de connexion en secondes |

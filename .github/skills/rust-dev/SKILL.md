@@ -145,7 +145,8 @@ Règles de placement :
 ## Sécurité — à respecter strictement
 
 - **Jamais de mot de passe SMB en clair** dans le code, la config commitée, les
-  logs, les messages d'erreur ou une ligne de commande. Il vient de
+  logs, les messages d'erreur ou une ligne de commande : le champ
+  `smb.password` de la configuration est refusé à la validation. Il vient de
   `HEELONBACKUP_SMB_PASSWORD`, d'un prompt `rpassword` (CLI) ou de la boîte
   masquée de la console (mémoire uniquement).
 - **Jamais de sauvegarde réelle hors dev** : toutes les recettes `just` fixent

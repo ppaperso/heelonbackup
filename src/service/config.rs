@@ -248,13 +248,9 @@ fn init(path: &Path, force: bool) -> Result<Exit> {
 }
 
 fn show(path: &Path) -> Result<Exit> {
-    let mut config = Config::load(path)?;
-    if config.smb.password.is_some() {
-        config.smb.password = Some("********".into());
-    }
+    let config = Config::load(path)?;
     let json = serde_json::to_string_pretty(&config)?;
-    let warning = Config::permission_warning(path, &Config::load(path)?);
-    print_config(path, &json, warning.as_deref());
+    print_config(path, &json);
     Ok(Exit::Success)
 }
 
@@ -315,18 +311,15 @@ fn print_url_error(e: &ConfigError) {
 fn print_config_written(path: &Path) {
     ui::say!("✅ Configuration written to {} (mode 600)", path.display());
     ui::say!(
-        "   The password is not stored: it is asked at each run, or read from {PASSWORD_ENV}."
+        "   The password is never stored in the file: asked at each run, read from {PASSWORD_ENV} (non-interactive runs), or kept in the session keyring."
     );
     ui::say!("   Next: `heelonbackup backup --dry-run` to check the setup.");
 }
 
-/// The configuration file content (password masked), with an optional permissions warning
-fn print_config(path: &Path, json: &str, warning: Option<&str>) {
+/// The configuration file content
+fn print_config(path: &Path, json: &str) {
     ui::say!("# {}", path.display());
     ui::say!("{json}");
-    if let Some(warning) = warning {
-        ui::say!("⚠️  {warning}");
-    }
 }
 
 fn print_config_valid() {

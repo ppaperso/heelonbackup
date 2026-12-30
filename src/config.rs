@@ -119,8 +119,11 @@ pub struct SmbConfig {
     pub url: String,
     /// Username for authentication
     pub username: String,
-    /// Password (optional: prefer the HEELONBACKUP_SMB_PASSWORD variable or the interactive prompt)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Legacy key, rejected by [`Config::validate`]: passwords never live in
+    /// the configuration file (HEELONBACKUP_SMB_PASSWORD, interactive prompt
+    /// or session keyring only). Kept so that old configurations fail with a
+    /// clear error instead of being silently ignored; never serialized.
+    #[serde(default, skip_serializing)]
     pub password: Option<String>,
     /// Opt in to the generic HeelonBackup SMB password in the session keyring.
     #[serde(default)]
@@ -141,7 +144,6 @@ impl fmt::Debug for SmbConfig {
         f.debug_struct("SmbConfig")
             .field("url", &self.url)
             .field("username", &self.username)
-            .field("password", &self.password.as_ref().map(|_| "***"))
             .field("keyring", &self.keyring)
             .field("workgroup", &self.workgroup)
             .field("timeout", &self.timeout)
@@ -536,7 +538,7 @@ impl Config {
         Ok(config)
     }
 
-    /// Save the configuration atomically, readable by the owner only (it may hold a password)
+    /// Save the configuration atomically, readable by the owner only
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
         let io_err = |source| ConfigError::Io {
             path: path.to_path_buf(),
@@ -568,6 +570,11 @@ impl Config {
     /// Validate configuration values
     pub fn validate(&self) -> Result<(), ConfigError> {
         SmbTarget::parse(&self.smb.url)?;
+        if self.smb.password.is_some() {
+            return Err(ConfigError::Invalid(
+                "smb.password is not allowed: provide the password with HEELONBACKUP_SMB_PASSWORD (non-interactive runs), the interactive prompt, or the session keyring".into(),
+            ));
+        }
         if self.smb.username.trim().is_empty() {
             return Err(ConfigError::Invalid(
                 "smb.username must not be empty".into(),
@@ -625,19 +632,6 @@ impl Config {
         Ok(parts.join("/"))
     }
 
-    /// Warning if the configuration contains a password but is readable by other users
-    pub fn permission_warning(path: &Path, config: &Config) -> Option<String> {
-        config.smb.password.as_ref()?;
-        let mode = fs::metadata(path).ok()?.permissions().mode();
-        (mode & 0o077 != 0).then(|| {
-            format!(
-                "{} contains a password but is readable by other users; run `chmod 600 {}`",
-                path.display(),
-                path.display()
-            )
-        })
-    }
-
     /// Resolve a password without consulting the optional session keyring.
     ///
     /// 0. the console session password, when the interactive console has obtained it
@@ -646,7 +640,7 @@ impl Config {
     ///    connection starts — the password is a secret typed by the user, never
     ///    taken from the environment in an interactive session;
     /// 2. non-interactive (scripts, cron, sudo without a tty): `HEELONBACKUP_SMB_PASSWORD`
-    ///    (when set and not empty), then `smb.password` from the configuration file;
+    ///    (when set and not empty);
     /// 3. otherwise a clear error (never a prompt on a pipe).
     pub fn resolve_password(&self) -> Result<String, ConfigError> {
         if let Some(password) = session_password().clone() {
@@ -678,7 +672,7 @@ impl Config {
     }
 
     pub(crate) fn non_interactive_password(&self) -> Option<String> {
-        non_empty(std::env::var(PASSWORD_ENV).ok()).or_else(|| non_empty(self.smb.password.clone()))
+        non_empty(std::env::var(PASSWORD_ENV).ok())
     }
 }
 
@@ -837,9 +831,16 @@ mod tests {
     }
 
     #[test]
-    fn debug_redacts_password() {
+    fn config_file_password_is_rejected() {
         let mut config = Config::default();
         config.smb.password = Some("secret".into());
+        let err = config.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("smb.password"),
+            "unexpected: {err}"
+        );
+        // never serialized, never debugged
+        assert!(!serde_json::to_string(&config).unwrap().contains("secret"));
         assert!(!format!("{config:?}").contains("secret"));
     }
 

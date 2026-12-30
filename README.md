@@ -189,7 +189,6 @@ Create the file `~/.config/heelonbackup/config.json`:
 | --- | --- | --- |
 | `url` | SMB share URL (e.g., `smb://nas-ip/share[/folder]`) | **Required** |
 | `username` | Username for SMB connection | **Required** |
-| `password` | Password (optional, prefer environment variable) | `null` |
 | `keyring` | Opt in to the session keyring for the SMB password | `false` |
 | `workgroup` | Workgroup/domain | `null` |
 | `timeout` | Timeout in seconds for each operation | `30` |

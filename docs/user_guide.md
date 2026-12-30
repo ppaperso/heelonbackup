@@ -145,7 +145,6 @@ Here's a detailed explanation of all configuration options:
 | --- | --- | --- | --- | --- |
 | `url` | string | Yes | - | SMB share URL (e.g., `smb://192.168.1.100/backup`) |
 | `username` | string | Yes | - | Username for SMB authentication |
-| `password` | string | No | null | Password (optional, prefer environment variable) |
 | `keyring` | boolean | No | false | Opt in to the session keyring for SMB |
 | `workgroup` | string | No | null | Workgroup or domain name |
 | `timeout` | integer | No | 30 | Connection timeout in seconds |

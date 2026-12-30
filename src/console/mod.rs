@@ -188,14 +188,6 @@ impl Dashboard {
         let mut flow: Option<JoinHandle<Result<Exit>>> = None;
 
         self.reload();
-        if let Some(warning) = self
-            .app
-            .config
-            .as_ref()
-            .and_then(|c| Config::permission_warning(&self.config_path, c))
-        {
-            self.app.push_line(Stream::Err, format!("⚠ {warning}"));
-        }
 
         let result = loop {
             if !self.app.suspended {

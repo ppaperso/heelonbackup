@@ -613,7 +613,7 @@ HeelonBackup uses the following exit codes:
 
 | Variable | Description | Example |
 | --- | --- | --- |
-| `HEELONBACKUP_SMB_PASSWORD` | SMB password for non-interactive runs (overrides config and keyring) | `export HEELONBACKUP_SMB_PASSWORD="your_password"` |
+| `HEELONBACKUP_SMB_PASSWORD` | SMB password for non-interactive runs only (takes precedence over the keyring) | `export HEELONBACKUP_SMB_PASSWORD="your_password"` |
 | `RUST_LOG` | Log level | `export RUST_LOG=heelonbackup=debug` |
 
 <!-- markdownlint-enable MD013 -->
