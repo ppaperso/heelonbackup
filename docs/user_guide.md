@@ -72,7 +72,7 @@ sudo pacman -S smbclient rust git
 
 ```bash
 # Clone the repository
-git clone https://github.com/heelon/heelonbackup.git
+git clone https://github.com/ppaperso/heelonbackup.git
 cd heelonbackup
 
 # Build, install into ~/.cargo/bin and check the active version
@@ -86,7 +86,7 @@ comes first in your PATH (for example in `/usr/local/bin/`).
 #### Method 2: Using Cargo
 
 ```bash
-cargo install --git https://github.com/heelon/heelonbackup.git
+cargo install --git https://github.com/ppaperso/heelonbackup.git
 ```
 
 #### Method 3: Manual Download

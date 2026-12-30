@@ -76,7 +76,7 @@ sudo pacman -S smbclient rust git
 
 ```bash
 # Cloner le dépôt
-git clone https://github.com/heelon/heelonbackup.git
+git clone https://github.com/ppaperso/heelonbackup.git
 cd heelonbackup
 
 # Compiler, installer dans ~/.cargo/bin et vérifier la version active
@@ -91,7 +91,7 @@ signale toute copie plus ancienne prioritaire dans votre PATH (par exemple dans
 #### Méthode 2 : En utilisant Cargo
 
 ```bash
-cargo install --git https://github.com/heelon/heelonbackup.git
+cargo install --git https://github.com/ppaperso/heelonbackup.git
 ```
 
 #### Méthode 3 : Téléchargement manuel

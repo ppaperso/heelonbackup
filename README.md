@@ -3,10 +3,10 @@
 [![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange.svg)](https://www.rust-lang.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 [![Code of Conduct](https://img.shields.io/badge/contributor-covenant-v2.1-blue.svg)](CODE_OF_CONDUCT.md)
-[![GitHub release](https://img.shields.io/github/v/release/heelon/heelonbackup?display_name=tag)](https://github.com/heelon/heelonbackup/releases)
-[![CI/CD](https://github.com/heelon/heelonbackup/actions/workflows/ci.yml/badge.svg)](https://github.com/heelon/heelonbackup/actions/workflows/ci.yml)
-[![dependencies](https://img.shields.io/badge/dependencies-up%20to%20date-green)](https://github.com/heelon/heelonbackup/blob/main/Cargo.toml)
-[![Maintenance](https://img.shields.io/badge/maintenance-actively%20developed-brightgreen)](https://github.com/heelon/heelonbackup)
+[![GitHub release](https://img.shields.io/github/v/release/ppaperso/heelonbackup?display_name=tag)](https://github.com/ppaperso/heelonbackup/releases)
+[![CI/CD](https://github.com/ppaperso/heelonbackup/actions/workflows/ci.yml/badge.svg)](https://github.com/ppaperso/heelonbackup/actions/workflows/ci.yml)
+[![dependencies](https://img.shields.io/badge/dependencies-up%20to%20date-green)](https://github.com/ppaperso/heelonbackup/blob/main/Cargo.toml)
+[![Maintenance](https://img.shields.io/badge/maintenance-actively%20developed-brightgreen)](https://github.com/ppaperso/heelonbackup)
 
 **HeelonBackup** is an open-source, reliable, and optimized backup tool written
 in Rust for backing up Linux laptops (Fedora 44+) to Synology NAS (BeeStation)
@@ -151,7 +151,7 @@ Includes the changes prepared for 0.3.0, which was not released:
 
 ```bash
 # Clone the repository
-git clone https://github.com/heelon/heelonbackup.git
+git clone https://github.com/ppaperso/heelonbackup.git
 cd heelonbackup
 
 # Build, install into ~/.cargo/bin and check the active version
@@ -164,7 +164,7 @@ the installed command.
 ### With Cargo
 
 ```bash
-cargo install --git https://github.com/heelon/heelonbackup.git
+cargo install --git https://github.com/ppaperso/heelonbackup.git
 ```
 
 ## 📖 Configuration
@@ -560,7 +560,7 @@ error: SMB operation failed: NT_STATUS_ACCESS_DENIED
 ### Setup
 
 ```bash
-git clone https://github.com/heelon/heelonbackup.git
+git clone https://github.com/ppaperso/heelonbackup.git
 cd heelonbackup
 cargo build
 ```
