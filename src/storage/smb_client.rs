@@ -20,21 +20,29 @@ const SMBCLIENT: &str = "smbclient";
 /// SMB port used when the URL does not give one
 pub const SMB_PORT: u16 = 445;
 
-/// Maximum size of a file downloaded from the NAS into memory (manifests,
-/// summaries): a malicious NAS must not exhaust memory with an endless file
-const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum size of a file exchanged with the NAS through memory (manifests,
+/// summaries): a malicious NAS must not exhaust memory with an endless file.
+/// A manifest takes about 275 bytes per file, so this allows close to 2 million files.
+/// [`SmbClient::upload_bytes`] enforces the same limit: a backup whose manifest could
+/// not be read back must fail, not look complete.
+const MAX_MEMORY_FILE_BYTES: u64 = 512 * 1024 * 1024;
+
+fn check_memory_file_size(what: &str, size: u64) -> Result<()> {
+    if size > MAX_MEMORY_FILE_BYTES {
+        return Err(BackupError::SmbProtocol(format!(
+            "{what} too large ({size} bytes, limit {MAX_MEMORY_FILE_BYTES})"
+        )));
+    }
+    Ok(())
+}
 
 /// Read a downloaded file into memory, refusing files above
-/// [`MAX_DOWNLOAD_BYTES`]
+/// [`MAX_MEMORY_FILE_BYTES`]
 pub(crate) fn read_downloaded(path: &Path) -> Result<Vec<u8>> {
     let size = std::fs::metadata(path)
         .map_err(|e| BackupError::io("cannot inspect downloaded file", e))?
         .len();
-    if size > MAX_DOWNLOAD_BYTES {
-        return Err(BackupError::SmbProtocol(format!(
-            "downloaded file too large ({size} bytes, limit {MAX_DOWNLOAD_BYTES})"
-        )));
-    }
+    check_memory_file_size("downloaded file", size)?;
     std::fs::read(path).map_err(|e| BackupError::io("cannot read downloaded file", e))
 }
 
@@ -329,6 +337,7 @@ impl SmbClient {
     /// replaces `remote`, in a second session. One session would not do: smbclient
     /// runs the next commands even after a failed `put`, and would delete the old file.
     pub async fn upload_bytes(&self, remote: &str, content: &[u8]) -> Result<()> {
+        check_memory_file_size(remote, content.len() as u64)?;
         let partial = format!("{remote}.tmp");
         self.put_bytes(&partial, content).await?;
         let out = self.run_script(&replace_script(&partial, remote)?).await?;
@@ -737,7 +746,7 @@ mod tests {
         let big = dir.path().join("big");
         std::fs::File::create(&big)
             .unwrap()
-            .set_len(MAX_DOWNLOAD_BYTES + 1)
+            .set_len(MAX_MEMORY_FILE_BYTES + 1)
             .unwrap();
         let err = read_downloaded(&big).unwrap_err();
         assert!(err.to_string().contains("too large"), "unexpected: {err}");
@@ -745,5 +754,26 @@ mod tests {
         let small = dir.path().join("small");
         std::fs::write(&small, b"hello").unwrap();
         assert_eq!(read_downloaded(&small).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn manifests_of_a_million_files_can_be_read_back() {
+        use crate::storage::{BackupManifest, FileInfo};
+        let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        for i in 0..1000 {
+            manifest.add_file(
+                format!("/home/user/projects/some-project/src/components/dir/file_{i:06}.txt"),
+                FileInfo {
+                    size: 123_456,
+                    sha256: "a".repeat(64),
+                    mtime: Some(1_790_000_000),
+                    mode: Some(0o644),
+                    origin: Some("20260101_000000".into()),
+                },
+            );
+        }
+        let per_thousand = serde_json::to_vec_pretty(&manifest).unwrap().len() as u64;
+        assert!(check_memory_file_size("manifest", per_thousand * 1000).is_ok());
+        assert!(check_memory_file_size("manifest", MAX_MEMORY_FILE_BYTES + 1).is_err());
     }
 }
