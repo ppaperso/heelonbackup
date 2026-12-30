@@ -218,3 +218,50 @@ fn config_check_rejects_bad_regular_sources_and_log_levels() {
             .contains("log_level must be")
     );
 }
+
+#[test]
+fn unsealed_ssh_keys_are_reported_by_config_check_and_dry_run() {
+    use heelonbackup::config::{Config, SealSecret, SealedConfig, SealedItem};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/id_test"), b"synthetic").unwrap();
+    std::fs::write(home.join("notes.txt"), b"synthetic").unwrap();
+    let config_path = root.path().join("config.json");
+    let mut config = Config::default();
+    config.backup.sources = vec![home.to_string_lossy().into_owned()];
+    config.storage.base_dir = "dev_test".into();
+
+    let run = |config: &Config, args: &[&str]| {
+        config.save(&config_path).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_heelonbackup"))
+            .env("HEELONBACKUP_ENV", "dev")
+            .env("HEELONBACKUP_DEV_ROOT", root.path())
+            .args(["--config", config_path.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap();
+        // a warning only: the exit code does not change
+        assert_eq!(output.status.code(), Some(0));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for args in [&["config", "check"][..], &["backup", "--dry-run"]] {
+        let stdout = run(&config, args);
+        assert!(stdout.contains("UNENCRYPTED"), "{args:?}: {stdout}");
+        assert!(stdout.contains("home/.ssh"), "{args:?}: {stdout}");
+    }
+
+    config.sealed = Some(SealedConfig {
+        staging_dir: root.path().join("sealed").to_string_lossy().into_owned(),
+        secret: SealSecret::default(),
+        items: vec![SealedItem {
+            path: home.join(".ssh").to_string_lossy().into_owned(),
+            archive: "ssh.tar.gz.age".into(),
+        }],
+    });
+    for args in [&["config", "check"][..], &["backup", "--dry-run"]] {
+        let stdout = run(&config, args);
+        assert!(!stdout.contains("UNENCRYPTED"), "{args:?}: {stdout}");
+    }
+}

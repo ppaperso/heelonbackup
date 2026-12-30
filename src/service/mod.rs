@@ -12,6 +12,7 @@ pub(crate) mod keyring;
 pub(crate) mod remote;
 pub(crate) mod restore;
 pub(crate) mod seal;
+pub(crate) mod sensitive;
 pub(crate) mod status;
 pub(crate) mod verify;
 

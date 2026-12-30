@@ -520,7 +520,9 @@ symlink. Remove `.ssh` from `backup.sources`; if a parent such as `/home/user`
 remains a source, the sensitive subtree is automatically excluded. Protection
 also applies to explicit CLI paths, regardless of exclusion globs. Other copies
 or hard links outside the configured sensitive paths are **not** protected: seal
-those paths too.
+those paths too. `config check` and `backup` warn when well-known secrets are
+neither sealed nor excluded (see the
+[user guide](user_guide.md#sealing-sensitive-sources)).
 
 Full backups automatically include the configured encrypted archives; adding
 staging to `backup.sources` is optional. Only listed archives are transferred

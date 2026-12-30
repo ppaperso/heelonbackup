@@ -43,6 +43,7 @@ licence Apache-2.0. Deux interfaces : une CLI complète
     ├── service/           # orchestration partagée CLI/console : backup (sous-modules
     │                      # display/retention/preflight), restore, verify, status, config,
     │                      # remote (connexion SMB + manifestes distants), seal (archives age),
+    │                      # sensitive (alerte : secrets connus sauvegardés en clair),
     │                      # keyring (secret-tool), history (résumés locaux) ;
     │                      # mod.rs : enum Exit (0 ok, 1 échec, 2 avertissements, 130 interrompu),
     │                      # interrupted() / request_interrupt() (arrêt des transferts)

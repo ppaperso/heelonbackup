@@ -115,8 +115,13 @@ impl Excludes {
         self.protected.extend(paths);
     }
 
-    pub fn is_excluded(&self, path: &Path) -> bool {
+    /// True if `path` is (inside) a literal path given to [`Excludes::protect`]
+    pub(crate) fn is_protected(&self, path: &Path) -> bool {
         self.protected.iter().any(|root| path.starts_with(root))
+    }
+
+    pub fn is_excluded(&self, path: &Path) -> bool {
+        self.is_protected(path)
             || path
                 .file_name()
                 .is_some_and(|name| self.names.is_match(name))

@@ -372,6 +372,14 @@ cohérent de la base. Ajoutez les autres dossiers sensibles, comme les codes de
 récupération, en sources scellées distinctes. Seuls les chemins configurés sont
 protégés ; l'ensemble du dossier personnel n'est pas chiffré automatiquement.
 
+`config check` et `backup` (y compris en dry-run) avertissent quand des secrets
+connus seraient stockés en clair : `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`,
+`.docker/config.json`, `.config/gcloud`, `.config/gh`, `.local/share/keyrings`,
+`.password-store`, `.netrc` et `.git-credentials`. Scellez-les ou excluez-les.
+L'avertissement ne bloque pas la sauvegarde, ne change pas le code de sortie et
+ne peut pas connaître vos autres secrets (fichiers `.env`, exports, codes de
+récupération).
+
 **Tout peut se faire depuis la console**, sans commandes de préparation :
 
 1. **Sceller les sources (`e`) → Ajouter/modifier une source scellée** :

@@ -1,6 +1,6 @@
 //! Configuration actions shared by `heelonbackup config` (cli) and the console config flow
 
-use super::{Exit, expand_tilde};
+use super::{Exit, expand_tilde, sensitive};
 use crate::backup::Excludes;
 use crate::config::{Config, PASSWORD_ENV, SmbTarget};
 use crate::error::{BackupError, ConfigError, Result};
@@ -49,7 +49,7 @@ pub fn run(path: &Path, action: Option<Action>) -> Result<Exit> {
 /// Prints a summary and a final verdict; no network access (use `list` for that).
 fn check(path: &Path) -> Result<Exit> {
     let config = Config::load_for_check(path)?;
-    Excludes::new(&config.backup.excludes)?; // exclude patterns must compile
+    let mut excludes = Excludes::new(&config.backup.excludes)?; // exclude patterns must compile
     if !matches!(
         config.log_level.as_str(),
         "error" | "warn" | "info" | "debug" | "trace"
@@ -77,6 +77,10 @@ fn check(path: &Path) -> Result<Exit> {
             return Err(error);
         }
     };
+    if let Some(plan) = &sealed {
+        excludes.protect(plan.protected_paths());
+    }
+    sensitive::print_sources_warning(&sensitive::in_sources(&found, &excludes));
     let missing: Vec<_> = missing
         .into_iter()
         .filter(|(source, error)| {
