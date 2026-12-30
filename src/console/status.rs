@@ -6,26 +6,45 @@ use crate::error::Result;
 use crate::service::{self, Exit};
 use std::path::Path;
 
-/// Menu index -> (all, detailed) flags of `service::status::status`
-fn status_view(index: usize) -> (bool, bool) {
+/// Menu index -> action of the status menu. Must stay in sync with
+/// `Strings::status_options` (EN and FR arrays): reordering an entry there
+/// re-routes the actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusAction {
+    View { all: bool, detailed: bool },
+    ClearHistory,
+}
+
+fn status_action(index: usize) -> StatusAction {
     match index {
-        0 => (false, false),
-        1 => (false, true),
-        _ => (true, true),
+        0 => StatusAction::View {
+            all: false,
+            detailed: false,
+        },
+        1 => StatusAction::View {
+            all: false,
+            detailed: true,
+        },
+        3 => StatusAction::ClearHistory,
+        _ => StatusAction::View {
+            all: true,
+            detailed: true,
+        },
     }
 }
 
 /// Status flow: delegates to the shared `service::status` orchestration
-pub(crate) async fn run(s: &'static Strings, _config_path: &Path) -> Result<Exit> {
+pub(crate) async fn run(s: &'static Strings) -> Result<Exit> {
     let Some(index) = select(s.status_prompt, &s.status_options, 0).await? else {
         return Ok(Exit::Success); // Esc / Ctrl-C: back to the menu
     };
-    if index == 3 {
-        let cleanup = service::history::Cleanup::preview()?;
-        return clear_history(s, cleanup).await;
+    match status_action(index) {
+        StatusAction::ClearHistory => {
+            let cleanup = service::history::Cleanup::preview()?;
+            clear_history(s, cleanup).await
+        }
+        StatusAction::View { all, detailed } => Ok(service::status::status(all, detailed)),
     }
-    let (all, detailed) = status_view(index);
-    Ok(service::status::status(all, detailed))
 }
 
 pub(crate) async fn clear_history(
@@ -57,10 +76,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn status_view_mapping() {
-        assert_eq!(status_view(0), (false, false));
-        assert_eq!(status_view(1), (false, true));
-        assert_eq!(status_view(2), (true, true));
-        assert_eq!(status_view(99), (true, true));
+    fn status_action_mapping() {
+        assert_eq!(
+            status_action(0),
+            StatusAction::View {
+                all: false,
+                detailed: false
+            }
+        );
+        assert_eq!(
+            status_action(1),
+            StatusAction::View {
+                all: false,
+                detailed: true
+            }
+        );
+        assert_eq!(
+            status_action(2),
+            StatusAction::View {
+                all: true,
+                detailed: true
+            }
+        );
+        assert_eq!(status_action(3), StatusAction::ClearHistory);
     }
 }

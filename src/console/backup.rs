@@ -7,9 +7,22 @@ use crate::service::Exit;
 use crate::service::backup::{self, BackupRequest};
 use std::path::Path;
 
-/// Menu index -> use the configured sources (index 0) or specific paths
-fn use_configured_sources(index: usize) -> bool {
-    index == 0
+/// Menu index -> what to back up. Must stay in sync with
+/// `Strings::backup_source_options` (EN and FR arrays): reordering an entry
+/// there re-routes the actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceChoice {
+    Configured,
+    Paths,
+    Seal,
+}
+
+fn source_choice(index: usize) -> SourceChoice {
+    match index {
+        0 => SourceChoice::Configured,
+        2 => SourceChoice::Seal,
+        _ => SourceChoice::Paths,
+    }
 }
 
 /// Backup flow: collects the choices, then calls the same `service::backup::run`
@@ -32,17 +45,16 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
     let Some(source) = select(s.backup_source_prompt, &options, 0).await? else {
         return Ok(Exit::Success); // Esc / Ctrl-C: back to the menu
     };
-    if source == 2 {
-        return super::seal::backup_only(s, config_path).await;
-    }
-    let paths = if use_configured_sources(source) {
-        Vec::new()
-    } else {
-        let Some(text) = input(s.backup_paths_prompt, None).await? else {
-            return Ok(Exit::Success);
-        };
-        // every given path must exist (InvalidPath otherwise)
-        validate::existing_paths(&validate::parse_path_list(&text))?
+    let paths = match source_choice(source) {
+        SourceChoice::Seal => return super::seal::backup_only(s, config_path).await,
+        SourceChoice::Configured => Vec::new(),
+        SourceChoice::Paths => {
+            let Some(text) = input(s.backup_paths_prompt, None).await? else {
+                return Ok(Exit::Success);
+            };
+            // every given path must exist (InvalidPath otherwise)
+            validate::existing_paths(&validate::parse_path_list(&text))?
+        }
     };
 
     // 2. a dry run is always proposed before any real transfer
@@ -114,9 +126,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn source_mapping() {
-        assert!(use_configured_sources(0));
-        assert!(!use_configured_sources(1));
-        assert!(!use_configured_sources(99));
+    fn source_choice_mapping() {
+        assert_eq!(source_choice(0), SourceChoice::Configured);
+        assert_eq!(source_choice(1), SourceChoice::Paths);
+        assert_eq!(source_choice(2), SourceChoice::Seal);
     }
 }

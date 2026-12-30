@@ -119,6 +119,11 @@ Règles de placement :
 - **Flux** : chaque flux tourne dans sa propre tâche et garde un code linéaire ;
   ses questions passent par `prompt::{select, confirm, input, password}` (boîtes
   modales). Un programme externe (éditeur) passe par `prompt::suspended`.
+- **Menus** : chaque entrée de menu est associée à une variante d'enum via une
+  fonction de mapping documentée (`console/status.rs`, `console/config.rs`,
+  `console/backup.rs`), jamais comparée à un indice nu ; la correspondance avec
+  les tableaux de `strings.rs` (EN/FR) est indiquée en commentaire et doit
+  rester synchronisée.
 - **Mot de passe** : demandé une seule fois par session via
   `console::ensure_password` (boîte masquée) avant toute opération NAS, gardé en
   mémoire (`config::set_session_password`), oublié sur `SmbAuth` et à la

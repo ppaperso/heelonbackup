@@ -14,6 +14,7 @@
 mod app;
 mod backup;
 mod config;
+mod pick;
 mod prompt;
 mod restore;
 mod seal;
@@ -274,7 +275,7 @@ impl Dashboard {
         tokio::spawn(async move {
             match action {
                 Action::Backup => backup::run(s, &path).await,
-                Action::Status => status::run(s, &path).await,
+                Action::Status => status::run(s).await,
                 Action::List => status::run_list(s, &path).await,
                 Action::Verify => verify::run(s, &path).await,
                 Action::Restore => restore::run(s, &path).await,
