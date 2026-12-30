@@ -47,3 +47,47 @@ impl Cleanup {
         Ok(Exit::Success)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::BackupManifest;
+
+    fn save_summary(dir: &std::path::Path, name: &str) {
+        let history = LocalHistory::at(dir.to_path_buf());
+        let m = BackupManifest::new(name.into(), format!("b/{name}"), "//h/s".into(), vec![]);
+        history.save(&m).unwrap();
+    }
+
+    #[test]
+    fn cleanup_only_removes_previewed_backup_summaries() {
+        let dir = tempfile::tempdir().unwrap();
+        save_summary(dir.path(), "20260101_120000");
+        save_summary(dir.path(), "20260102_120000");
+        // unrelated files are never candidates
+        std::fs::write(dir.path().join("notes.txt"), b"x").unwrap();
+        std::fs::write(dir.path().join("random.json"), b"x").unwrap();
+
+        let cleanup = Cleanup::at(dir.path().to_path_buf()).unwrap();
+        assert_eq!(cleanup.count(), 2);
+        assert_eq!(cleanup.execute().unwrap(), Exit::Success);
+
+        assert!(!dir.path().join("20260101_120000.json").exists());
+        assert!(!dir.path().join("20260102_120000.json").exists());
+        assert!(dir.path().join("notes.txt").exists());
+        assert!(dir.path().join("random.json").exists());
+    }
+
+    #[test]
+    fn cleanup_refuses_a_changed_inventory() {
+        let dir = tempfile::tempdir().unwrap();
+        save_summary(dir.path(), "20260101_120000");
+        let cleanup = Cleanup::at(dir.path().to_path_buf()).unwrap();
+        // a new summary appears between the preview and the confirmation
+        save_summary(dir.path(), "20260102_120000");
+
+        assert!(cleanup.execute().is_err());
+        assert!(dir.path().join("20260101_120000.json").exists());
+        assert!(dir.path().join("20260102_120000.json").exists());
+    }
+}
