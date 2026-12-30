@@ -52,7 +52,6 @@ The `smb` section configures the connection to your SMB server (Synology NAS).
 | --- | --- | --- | --- | --- |
 | `url` | string | **Yes** | - | SMB share URL in the format `smb://host[:port]/share[/folder]` |
 | `username` | string | **Yes** | - | Username for SMB authentication |
-| `password` | string | No | null | Password for SMB authentication (optional, non-interactive runs only; interactively a masked prompt is used) |
 | `keyring` | boolean | No | false | Retrieve the shared HeelonBackup SMB password from the session keyring |
 | `workgroup` | string | No | null | Workgroup or domain name |
 | `timeout` | integer | No | 30 | Connection timeout in seconds (0 = no timeout) |
@@ -110,8 +109,8 @@ asks it once per session and keeps it in memory only) — nothing is stored in
 the shell history, the environment or on disk.
 
 **Non-interactive runs only** (scripts, cron, `sudo` without a tty): use the
-`HEELONBACKUP_SMB_PASSWORD` environment variable (set and not empty). It and
-`smb.password` take precedence over the keyring in non-interactive runs:
+`HEELONBACKUP_SMB_PASSWORD` environment variable (set and not empty). It takes
+precedence over the keyring in non-interactive runs:
 
 ```bash
 # Set password for a non-interactive run
@@ -119,15 +118,9 @@ export HEELONBACKUP_SMB_PASSWORD="your_password"
 heelonbackup backup
 ```
 
-**Alternative:** Store password in configuration file:
-
-```json
-"smb": {
-  "url": "smb://192.168.1.100/backup",
-  "username": "backup_user",
-  "password": "your_password"
-}
-```
+The password is never stored in the configuration file: the `smb.password`
+key is rejected. Use the interactive prompt, `HEELONBACKUP_SMB_PASSWORD`, or
+the session keyring.
 
 ### Encryption
 
@@ -341,12 +334,14 @@ backup instead of re-transferring them:
 
 Files with the same size and mtime as in the previous backup are reused without
 hashing; the others are hashed to tell a content change from a metadata-only
-change. Only new and changed files are uploaded. Reused files stay in the
-backup that holds their bytes, and `restore`/`verify` resolve them through the
-chain. Retention never deletes the base of a kept backup: an incremental chain
-is reclaimed once a newer full backup (`--full`, or a run without previous
-usable backup) pushes it out of the keep window. Backups of specific paths are
-always full, and a dry run shows the full scan (the delta needs the NAS).
+change. Only new and changed files are uploaded, plus the files that are missing
+or truncated on the NAS (their presence and size are checked before reuse).
+Reused files stay in the backup that holds their bytes, and `restore`/`verify`
+resolve them through the chain. Retention never deletes the base of a kept
+backup: an incremental chain is reclaimed once a newer full backup (`--full`, or
+a run without previous usable backup) pushes it out of the keep window. Backups
+of specific paths are always full, and a dry run shows the full scan (the delta
+needs the NAS).
 
 ### Workers
 
@@ -426,7 +421,8 @@ smb://nas/backup/my_backups/20261006_180000/
 The `retention` option specifies how many clean full backups to keep. Retention
 is applied only after a full backup without failed or skipped entries; a partial
 or incomplete backup never triggers deletion. Incomplete and partial backups
-do not count toward the clean full-backup limit.
+do not count toward the clean full-backup limit. When the summary of an older
+backup cannot be read, nothing is deleted and the reason is displayed.
 
 ```json
 "storage": {
@@ -658,8 +654,7 @@ other commands currently ignore them.
 heelonbackup config show
 ```
 
-Displays the current configuration (with sensitive information like passwords
-redacted).
+Displays the current configuration.
 
 ---
 

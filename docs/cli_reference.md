@@ -96,7 +96,8 @@ groups skipped entries by reason, and failed files by reason and common folder.
 With `backup.incremental` (or `--incremental`), a backup of the configured
 sources reuses the unchanged files of the previous usable backup: files with the
 same size and mtime are reused without hashing, others are hashed to detect
-metadata-only changes, and only new and changed files are transferred. Reused
+metadata-only changes, and only new and changed files are transferred (plus
+files that are missing or truncated on the NAS). Reused
 files stay in the backup that holds their bytes (`origin` in the manifest);
 `restore` and `verify` resolve them through the chain, and retention never
 deletes the base of a kept backup — a chain is reclaimed once a newer full
@@ -613,7 +614,7 @@ HeelonBackup uses the following exit codes:
 
 | Variable | Description | Example |
 | --- | --- | --- |
-| `HEELONBACKUP_SMB_PASSWORD` | SMB password for non-interactive runs (overrides config and keyring) | `export HEELONBACKUP_SMB_PASSWORD="your_password"` |
+| `HEELONBACKUP_SMB_PASSWORD` | SMB password for non-interactive runs only (takes precedence over the keyring) | `export HEELONBACKUP_SMB_PASSWORD="your_password"` |
 | `RUST_LOG` | Log level | `export RUST_LOG=heelonbackup=debug` |
 
 <!-- markdownlint-enable MD013 -->

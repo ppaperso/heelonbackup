@@ -14,6 +14,7 @@
 mod app;
 mod backup;
 mod config;
+mod pick;
 mod prompt;
 mod restore;
 mod seal;
@@ -188,14 +189,6 @@ impl Dashboard {
         let mut flow: Option<JoinHandle<Result<Exit>>> = None;
 
         self.reload();
-        if let Some(warning) = self
-            .app
-            .config
-            .as_ref()
-            .and_then(|c| Config::permission_warning(&self.config_path, c))
-        {
-            self.app.push_line(Stream::Err, format!("⚠ {warning}"));
-        }
 
         let result = loop {
             if !self.app.suspended {
@@ -282,7 +275,7 @@ impl Dashboard {
         tokio::spawn(async move {
             match action {
                 Action::Backup => backup::run(s, &path).await,
-                Action::Status => status::run(s, &path).await,
+                Action::Status => status::run(s).await,
                 Action::List => status::run_list(s, &path).await,
                 Action::Verify => verify::run(s, &path).await,
                 Action::Restore => restore::run(s, &path).await,

@@ -536,15 +536,14 @@ mod tests {
             let s = lang.strings();
             let mut app = App::new(lang);
             let (tx, _rx) = oneshot::channel();
+            let menu = crate::console::config::config_menu(s);
+            let items: Vec<String> = menu.iter().map(|(label, _)| (*label).into()).collect();
             app.dialog = Some(Dialog::new(
                 s.config_prompt.into(),
-                Kind::Select {
-                    items: s.config_options.iter().map(|item| (*item).into()).collect(),
-                    default: 0,
-                },
+                Kind::Select { items, default: 0 },
                 tx,
             ));
-            assert!(render_at_size(&app, 80, 24).contains(s.config_options[2]));
+            assert!(render_at_size(&app, 80, 24).contains(s.config_check));
         }
     }
 

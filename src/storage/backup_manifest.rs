@@ -184,6 +184,18 @@ pub fn is_backup_name(name: &str) -> bool {
             .all(|(i, c)| i == 8 || c.is_ascii_digit())
 }
 
+/// True for clean absolute paths: leading `/`, no empty, `.` or `..` component.
+/// Manifest keys and link paths must satisfy this so that a manifest downloaded
+/// from the NAS cannot make a restore write outside of its target.
+pub fn is_clean_absolute_path(path: &str) -> bool {
+    path.strip_prefix('/').is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .split('/')
+                .all(|c| !c.is_empty() && c != "." && c != "..")
+    })
+}
+
 impl BackupManifest {
     pub fn new(name: String, backup_path: String, server: String, sources: Vec<String>) -> Self {
         Self {
@@ -254,6 +266,54 @@ impl BackupManifest {
         dirs.into_iter().collect()
     }
 
+    /// Check that a manifest downloaded from the NAS stays inside the expected
+    /// backup directory. A compromised NAS must not make us read or write
+    /// outside of it: `quote()` stops quotes but not `../`, and `origin` is
+    /// interpolated into remote paths as-is.
+    pub fn validate_within(&self, base: &str) -> Result<()> {
+        if !is_backup_name(&self.name) {
+            return Err(BackupError::InvalidManifest(format!(
+                "`{}` is not a backup name",
+                self.name
+            )));
+        }
+        if self.backup_path != format!("{base}/{}", self.name) {
+            return Err(BackupError::InvalidManifest(format!(
+                "backup_path `{}` is outside `{base}`",
+                self.backup_path
+            )));
+        }
+        if let Some(base_name) = &self.base
+            && !is_backup_name(base_name)
+        {
+            return Err(BackupError::InvalidManifest(format!(
+                "unsafe base backup `{base_name}`"
+            )));
+        }
+        for (key, info) in &self.files {
+            if !is_clean_absolute_path(key) {
+                return Err(BackupError::InvalidManifest(format!(
+                    "unsafe file key `{key}`"
+                )));
+            }
+            if let Some(origin) = &info.origin
+                && !is_backup_name(origin)
+            {
+                return Err(BackupError::InvalidManifest(format!(
+                    "unsafe origin `{origin}`"
+                )));
+            }
+        }
+        for key in self.links.keys() {
+            if !is_clean_absolute_path(key) {
+                return Err(BackupError::InvalidManifest(format!(
+                    "unsafe link key `{key}`"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn add_file(&mut self, key: String, info: FileInfo) {
         self.file_count += 1;
         self.total_size += info.size;
@@ -302,7 +362,7 @@ impl BackupManifest {
     /// Average throughput in bytes per second
     pub fn throughput(&self) -> Option<f64> {
         let secs = self.duration()?.as_secs_f64();
-        (secs > 0.0).then(|| self.total_size as f64 / secs)
+        (secs > 0.0).then_some(self.total_size as f64 / secs)
     }
 
     /// Same document without the file list, with truncated issue lists
@@ -675,5 +735,73 @@ mod tests {
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].name, "later");
         assert_eq!(loaded[1].name, "earlier");
+    }
+
+    #[test]
+    fn validate_within_accepts_a_manifest_of_the_expected_base() {
+        let mut m = BackupManifest::new(
+            "20260101_120000".into(),
+            "b/20260101_120000".into(),
+            "//h/s".into(),
+            vec![],
+        );
+        m.base = Some("20251231_120000".into());
+        let mut reused = info(10);
+        reused.origin = Some("20251231_120000".into());
+        m.add_file("/home/u/a b.txt".into(), reused);
+        m.add_links(BTreeMap::from([(
+            "/home/u/link".into(),
+            "../target".into(),
+        )]));
+        assert!(m.validate_within("b").is_ok());
+        // summaries (no file list) validate too
+        assert!(m.summary().validate_within("b").is_ok());
+    }
+
+    #[test]
+    fn validate_within_rejects_anything_outside_the_base() {
+        let good = |name: &str, path: &str| {
+            BackupManifest::new(name.into(), path.into(), "//h/s".into(), vec![])
+        };
+        // not a backup name
+        assert!(good("n", "b/n").validate_within("b").is_err());
+        // backup_path outside the base (traversal)
+        assert!(
+            good("20260101_120000", "../etc")
+                .validate_within("b")
+                .is_err()
+        );
+        assert!(
+            good("20260101_120000", "b/other/20260101_120000")
+                .validate_within("b")
+                .is_err()
+        );
+        // wrong base
+        assert!(
+            good("20260101_120000", "b/20260101_120000")
+                .validate_within("other")
+                .is_err()
+        );
+
+        let mut m = good("20260101_120000", "b/20260101_120000");
+        // unsafe base backup name
+        m.base = Some("../../etc".into());
+        assert!(m.validate_within("b").is_err());
+        m.base = None;
+        // unsafe origin
+        let mut reused = info(10);
+        reused.origin = Some("../../etc".into());
+        m.add_file("/home/u/a".into(), reused);
+        assert!(m.validate_within("b").is_err());
+
+        let mut m = good("20260101_120000", "b/20260101_120000");
+        // file key with traversal
+        m.add_file("/home/../etc/passwd".into(), info(10));
+        assert!(m.validate_within("b").is_err());
+
+        let mut m = good("20260101_120000", "b/20260101_120000");
+        // link key with traversal
+        m.add_links(BTreeMap::from([("/home/../etc/x".into(), "y".into())]));
+        assert!(m.validate_within("b").is_err());
     }
 }

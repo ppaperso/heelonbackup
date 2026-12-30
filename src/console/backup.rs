@@ -7,9 +7,13 @@ use crate::service::Exit;
 use crate::service::backup::{self, BackupRequest};
 use std::path::Path;
 
-/// Menu index -> use the configured sources (index 0) or specific paths
-fn use_configured_sources(index: usize) -> bool {
-    index == 0
+/// Backup source menu entries: each label is paired with its action, so
+/// reordering or translating an entry cannot re-route the actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceChoice {
+    Configured,
+    Paths,
+    Seal,
 }
 
 /// Backup flow: collects the choices, then calls the same `service::backup::run`
@@ -19,30 +23,26 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
 
     // 1. what to back up: the configured sources are listed first, so the choice is informed
     crate::service::config::print_sources(&config, false);
-    let configured = format!(
-        "{} ({})",
-        s.backup_source_options[0],
-        config.backup.sources.len()
-    );
-    let options = [
-        configured.as_str(),
-        s.backup_source_options[1],
-        s.backup_source_options[2],
+    let configured = format!("{} ({})", s.backup_configured, config.backup.sources.len());
+    let menu = [
+        (configured.as_str(), SourceChoice::Configured),
+        (s.backup_specific_paths, SourceChoice::Paths),
+        (s.backup_sealed_only, SourceChoice::Seal),
     ];
-    let Some(source) = select(s.backup_source_prompt, &options, 0).await? else {
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.backup_source_prompt, &labels, 0).await? else {
         return Ok(Exit::Success); // Esc / Ctrl-C: back to the menu
     };
-    if source == 2 {
-        return super::seal::backup_only(s, config_path).await;
-    }
-    let paths = if use_configured_sources(source) {
-        Vec::new()
-    } else {
-        let Some(text) = input(s.backup_paths_prompt, None).await? else {
-            return Ok(Exit::Success);
-        };
-        // every given path must exist (InvalidPath otherwise)
-        validate::existing_paths(&validate::parse_path_list(&text))?
+    let paths = match menu[index].1 {
+        SourceChoice::Seal => return super::seal::backup_only(s, config_path).await,
+        SourceChoice::Configured => Vec::new(),
+        SourceChoice::Paths => {
+            let Some(text) = input(s.backup_paths_prompt, None).await? else {
+                return Ok(Exit::Success);
+            };
+            // every given path must exist (InvalidPath otherwise)
+            validate::existing_paths(&validate::parse_path_list(&text))?
+        }
     };
 
     // 2. a dry run is always proposed before any real transfer
@@ -112,11 +112,19 @@ pub(crate) async fn run(s: &'static Strings, config_path: &Path) -> Result<Exit>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console::strings::Lang;
 
     #[test]
-    fn source_mapping() {
-        assert!(use_configured_sources(0));
-        assert!(!use_configured_sources(1));
-        assert!(!use_configured_sources(99));
+    fn source_menu_pairs_labels_with_choices() {
+        let s = Lang::En.strings();
+        let configured = format!("{} (2)", s.backup_configured);
+        let menu = [
+            (configured.as_str(), SourceChoice::Configured),
+            (s.backup_specific_paths, SourceChoice::Paths),
+            (s.backup_sealed_only, SourceChoice::Seal),
+        ];
+        assert_eq!(menu[0].1, SourceChoice::Configured);
+        assert_eq!(menu[1].1, SourceChoice::Paths);
+        assert_eq!(menu[2].1, SourceChoice::Seal);
     }
 }

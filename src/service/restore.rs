@@ -7,6 +7,7 @@
 use super::{Exit, remote};
 use crate::config::{Config, is_safe_for_smbclient};
 use crate::error::{BackupError, Result};
+use crate::storage::backup_manifest::is_clean_absolute_path;
 use crate::storage::smb_client::RemoteFiles;
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
 use crate::storage::{BackupManifest, FileInfo, LocalHistory, SmbClient};
@@ -57,10 +58,7 @@ struct Planned<'a> {
 
 /// Manifest keys must be clean absolute paths: never restore outside of the destination
 fn is_valid_key(key: &str) -> bool {
-    key.strip_prefix('/').is_some_and(|rest| {
-        rest.split('/')
-            .all(|c| !c.is_empty() && c != "." && c != "..")
-    }) && is_safe_for_smbclient(key)
+    is_clean_absolute_path(key) && is_safe_for_smbclient(key)
 }
 
 fn matches_prefix(key: &str, prefixes: &[String]) -> bool {
@@ -76,6 +74,36 @@ fn destination(key: &str, target: Option<&Path>) -> PathBuf {
         Some(t) => t.join(key.trim_start_matches('/')),
         None => PathBuf::from(key),
     }
+}
+
+/// Reject any existing ancestor of `dest` that is a symbolic link: creating
+/// folders or moving a file into place would otherwise write through it,
+/// outside of the restore target.
+fn symlink_ancestor_problem(dest: &Path) -> Option<String> {
+    for ancestor in dest.ancestors().skip(1) {
+        match fs::symlink_metadata(ancestor) {
+            Ok(meta) if meta.is_symlink() => {
+                return Some(format!("{} is a symbolic link", ancestor.display()));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Some(format!("cannot check {}: {e}", ancestor.display())),
+        }
+    }
+    None
+}
+
+/// Same check, memoized per parent folder: every file of a folder shares the
+/// same ancestor chain.
+fn cached_symlink_ancestor_problem(
+    dest: &Path,
+    cache: &mut HashMap<PathBuf, Option<String>>,
+) -> Option<String> {
+    let parent = dest.parent().unwrap_or(Path::new("/")).to_path_buf();
+    cache
+        .entry(parent)
+        .or_insert_with(|| symlink_ancestor_problem(dest))
+        .clone()
 }
 
 fn classify(dest: &Path, info: &FileInfo, overwrite: bool) -> (Action, Option<String>) {
@@ -139,16 +167,21 @@ fn plan_links<'a>(
     request: &RestoreRequest,
     target: Option<&Path>,
 ) -> Vec<PlannedLink<'a>> {
+    let mut ancestor_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
     manifest
         .links
         .iter()
         .filter(|(key, _)| matches_prefix(key, &request.paths))
         .map(|(key, link_target)| {
             let dest = destination(key, target);
-            let (action, problem) = if is_valid_key(key) {
-                classify_link(&dest, link_target, request.overwrite)
-            } else {
+            let (action, problem) = if !is_valid_key(key) {
                 (Action::Blocked, Some("unsafe path in manifest".to_string()))
+            } else if let Some(problem) =
+                cached_symlink_ancestor_problem(&dest, &mut ancestor_cache)
+            {
+                (Action::Blocked, Some(problem))
+            } else {
+                classify_link(&dest, link_target, request.overwrite)
             };
             PlannedLink {
                 key,
@@ -162,12 +195,18 @@ fn plan_links<'a>(
 }
 
 /// Create the link next to its destination, then rename it into place: an existing
-/// file or link is replaced atomically, a directory never is.
-fn restore_link(idx: usize, link: &PlannedLink<'_>) -> std::result::Result<(), String> {
+/// file or link is replaced atomically, a directory never is. The temporary name is
+/// random: `symlink()` fails rather than following a pre-planted entry.
+fn restore_link(link: &PlannedLink<'_>) -> std::result::Result<(), String> {
     let parent = link.dest.parent().unwrap_or(Path::new("/"));
+    if let Some(problem) = symlink_ancestor_problem(&link.dest) {
+        return Err(problem);
+    }
     fs::create_dir_all(parent).map_err(|e| format!("cannot create folder: {e}"))?;
-    let part = parent.join(format!(".heelonbackup-link-{idx}.part"));
-    let _ = fs::remove_file(&part);
+    let part = parent.join(format!(
+        ".heelonbackup-link-{}.part",
+        &uuid::Uuid::new_v4().simple().to_string()[..12]
+    ));
     std::os::unix::fs::symlink(link.target, &part)
         .map_err(|e| format!("cannot create symbolic link: {e}"))?;
     fs::rename(&part, &link.dest).map_err(|e| {
@@ -281,31 +320,32 @@ pub async fn run(config: &Config, request: RestoreRequest) -> Result<Exit> {
         RemoteFiles::new(listed?)
     };
 
-    let mut plan: Vec<Planned<'_>> = selected
-        .into_iter()
-        .map(|(key, info)| {
-            let dest = destination(key, target.as_deref());
-            let (action, problem) = if !is_valid_key(key) {
-                (Action::Blocked, Some("unsafe path in manifest".to_string()))
-            } else {
-                match remote_files.size(&manifest.remote_path(key)) {
-                    None => (Action::Blocked, Some("missing on the NAS".to_string())),
-                    Some(size) if size != info.size => (
-                        Action::Blocked,
-                        Some(format!("{size} bytes on the NAS, {} expected", info.size)),
-                    ),
-                    Some(_) => classify(&dest, info, request.overwrite),
-                }
-            };
-            Planned {
-                key,
-                info,
-                dest,
-                action,
-                problem,
+    let mut plan: Vec<Planned<'_>> = Vec::with_capacity(selected.len());
+    let mut ancestor_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
+    for (key, info) in selected {
+        let dest = destination(key, target.as_deref());
+        let (action, problem) = if !is_valid_key(key) {
+            (Action::Blocked, Some("unsafe path in manifest".to_string()))
+        } else if let Some(problem) = cached_symlink_ancestor_problem(&dest, &mut ancestor_cache) {
+            (Action::Blocked, Some(problem))
+        } else {
+            match remote_files.size(&manifest.remote_path(key)) {
+                None => (Action::Blocked, Some("missing on the NAS".to_string())),
+                Some(size) if size != info.size => (
+                    Action::Blocked,
+                    Some(format!("{size} bytes on the NAS, {} expected", info.size)),
+                ),
+                Some(_) => classify(&dest, info, request.overwrite),
             }
-        })
-        .collect();
+        };
+        plan.push(Planned {
+            key,
+            info,
+            dest,
+            action,
+            problem,
+        });
+    }
 
     print_plan_header(&manifest, target.as_deref(), request.dry_run);
     let (space_problems, space_ok) = check_destinations(&mut plan);
@@ -378,8 +418,14 @@ async fn execute(
     let mut failures: Vec<(String, String)> = Vec::new();
     let mut items = Vec::new();
     let mut planned = Vec::new();
-    for (idx, p) in to_restore.iter().enumerate() {
+    for p in to_restore.iter() {
         let parent = p.dest.parent().unwrap_or(Path::new("/"));
+        // Re-check at execution time: the plan was validated earlier, but a
+        // symlink planted in between must not redirect the download.
+        if let Some(problem) = symlink_ancestor_problem(&p.dest) {
+            failures.push((p.dest.display().to_string(), problem));
+            continue;
+        }
         if let Err(e) = fs::create_dir_all(parent) {
             failures.push((
                 p.dest.display().to_string(),
@@ -387,8 +433,20 @@ async fn execute(
             ));
             continue;
         }
-        let part = parent.join(format!(".heelonbackup-{idx}.part"));
-        let Some(local) = part.to_str().filter(|s| is_safe_for_smbclient(s)) else {
+        // Random, exclusively created temporary file: a predictable name in a
+        // shared folder could be pre-planted as a symlink and make smbclient
+        // write through it, outside of the restore target.
+        let tmp = match tempfile::NamedTempFile::new_in(parent) {
+            Ok(tmp) => tmp,
+            Err(e) => {
+                failures.push((
+                    p.dest.display().to_string(),
+                    format!("cannot create temporary file: {e}"),
+                ));
+                continue;
+            }
+        };
+        let Some(local) = tmp.path().to_str().filter(|s| is_safe_for_smbclient(s)) else {
             failures.push((
                 p.dest.display().to_string(),
                 "unsupported destination path".into(),
@@ -400,7 +458,7 @@ async fn execute(
             remote: manifest.remote_path(p.key),
             size: p.info.size,
         });
-        planned.push((*p, part));
+        planned.push((*p, tmp));
     }
 
     let total: u64 = items.iter().map(|i| i.size).sum();
@@ -414,9 +472,11 @@ async fn execute(
 
     let mut restored = 0u64;
     let mut restored_bytes = 0u64;
-    for ((p, part), outcome) in planned.iter().zip(transfer.outcomes()) {
+    for ((p, tmp), outcome) in planned.iter().zip(transfer.outcomes()) {
         let result = match outcome {
-            Some(Outcome::Done { sha256, .. }) if sha256 == p.info.sha256 => finalize(part, p),
+            Some(Outcome::Done { sha256, .. }) if sha256 == p.info.sha256 => {
+                finalize(tmp.path(), p)
+            }
             Some(Outcome::Done { .. }) => {
                 Err("checksum mismatch: the copy on the NAS is corrupted".into())
             }
@@ -435,8 +495,8 @@ async fn execute(
                 restored += 1;
                 restored_bytes += p.info.size;
             }
+            // the NamedTempFile removes the partial download on drop
             Err(reason) => {
-                let _ = fs::remove_file(part);
                 failures.push((p.dest.display().to_string(), reason));
             }
         }
@@ -445,8 +505,8 @@ async fn execute(
     // Links last: no file above is ever written through a link restored here
     let mut restored_links = 0u64;
     if !interrupted {
-        for (idx, link) in links.iter().enumerate() {
-            match restore_link(idx, link) {
+        for link in links.iter() {
+            match restore_link(link) {
                 Ok(()) => restored_links += 1,
                 Err(reason) => failures.push((link.dest.display().to_string(), reason)),
             }
@@ -793,12 +853,11 @@ mod tests {
             ..request
         };
         let plan = plan_links(&manifest, &overwrite, Some(&root));
-        for (idx, link) in plan
+        for link in plan
             .iter()
             .filter(|l| matches!(l.action, Action::Create | Action::Overwrite))
-            .enumerate()
         {
-            restore_link(idx, link).unwrap();
+            restore_link(link).unwrap();
         }
         assert_eq!(
             fs::read_link(home.join("bin/tool")).unwrap(),
@@ -835,5 +894,62 @@ mod tests {
             PathBuf::from("/tmp/r/home/u/a")
         );
         assert_eq!(destination("/home/u/a", None), PathBuf::from("/home/u/a"));
+    }
+
+    #[test]
+    fn symlink_ancestors_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("restore");
+        fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink("/etc", root.join("link")).unwrap();
+
+        assert!(symlink_ancestor_problem(&root.join("link/passwd")).is_some());
+        assert!(symlink_ancestor_problem(&root.join("ok/file.txt")).is_none());
+
+        let mut cache = HashMap::new();
+        assert!(cached_symlink_ancestor_problem(&root.join("link/passwd"), &mut cache).is_some());
+        assert!(cached_symlink_ancestor_problem(&root.join("ok/file.txt"), &mut cache).is_none());
+        // a file and a link of the same folder share the cached verdict
+        assert!(cached_symlink_ancestor_problem(&root.join("link/other"), &mut cache).is_some());
+    }
+
+    #[test]
+    fn plan_links_blocks_symlinked_ancestors() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("restore");
+        fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink("/etc", root.join("link")).unwrap();
+        let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        manifest.add_links(BTreeMap::from([
+            ("/link/x".to_string(), "y".to_string()),
+            ("/ok/x".to_string(), "y".to_string()),
+        ]));
+
+        let plan = plan_links(&manifest, &RestoreRequest::default(), Some(&root));
+        let action = |key: &str| plan.iter().find(|l| l.key == key).unwrap().action;
+        assert_eq!(action("/link/x"), Action::Blocked);
+        assert_eq!(action("/ok/x"), Action::Create);
+    }
+
+    #[test]
+    fn restore_link_refuses_symlinked_ancestors() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("restore");
+        fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink("/etc", root.join("link")).unwrap();
+        let link = PlannedLink {
+            key: "/link/x",
+            target: "y",
+            dest: root.join("link/x"),
+            action: Action::Create,
+            problem: None,
+        };
+
+        let err = restore_link(&link).unwrap_err();
+        assert!(err.contains("symbolic link"), "unexpected error: {err}");
+        assert!(
+            fs::symlink_metadata(root.join("link/x")).is_err(),
+            "nothing may be written through the symlinked folder"
+        );
     }
 }

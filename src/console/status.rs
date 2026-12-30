@@ -6,26 +6,55 @@ use crate::error::Result;
 use crate::service::{self, Exit};
 use std::path::Path;
 
-/// Menu index -> (all, detailed) flags of `service::status::status`
-fn status_view(index: usize) -> (bool, bool) {
-    match index {
-        0 => (false, false),
-        1 => (false, true),
-        _ => (true, true),
-    }
+/// Status menu entries: each label is paired with its action, so reordering
+/// or translating an entry cannot re-route the actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusAction {
+    View { all: bool, detailed: bool },
+    ClearHistory,
+}
+
+fn status_menu(s: &Strings) -> [(&'static str, StatusAction); 4] {
+    [
+        (
+            s.status_summary,
+            StatusAction::View {
+                all: false,
+                detailed: false,
+            },
+        ),
+        (
+            s.status_detailed,
+            StatusAction::View {
+                all: false,
+                detailed: true,
+            },
+        ),
+        (
+            s.status_full_history,
+            StatusAction::View {
+                all: true,
+                detailed: true,
+            },
+        ),
+        (s.status_clear_history, StatusAction::ClearHistory),
+    ]
 }
 
 /// Status flow: delegates to the shared `service::status` orchestration
-pub(crate) async fn run(s: &'static Strings, _config_path: &Path) -> Result<Exit> {
-    let Some(index) = select(s.status_prompt, &s.status_options, 0).await? else {
+pub(crate) async fn run(s: &'static Strings) -> Result<Exit> {
+    let menu = status_menu(s);
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| *label).collect();
+    let Some(index) = select(s.status_prompt, &labels, 0).await? else {
         return Ok(Exit::Success); // Esc / Ctrl-C: back to the menu
     };
-    if index == 3 {
-        let cleanup = service::history::Cleanup::preview()?;
-        return clear_history(s, cleanup).await;
+    match menu[index].1 {
+        StatusAction::ClearHistory => {
+            let cleanup = service::history::Cleanup::preview()?;
+            clear_history(s, cleanup).await
+        }
+        StatusAction::View { all, detailed } => Ok(service::status::status(all, detailed)),
     }
-    let (all, detailed) = status_view(index);
-    Ok(service::status::status(all, detailed))
 }
 
 pub(crate) async fn clear_history(
@@ -55,12 +84,38 @@ pub(crate) async fn run_list(s: &'static Strings, config_path: &Path) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console::strings::Lang;
 
     #[test]
-    fn status_view_mapping() {
-        assert_eq!(status_view(0), (false, false));
-        assert_eq!(status_view(1), (false, true));
-        assert_eq!(status_view(2), (true, true));
-        assert_eq!(status_view(99), (true, true));
+    fn status_menu_pairs_labels_with_actions() {
+        let menu = status_menu(Lang::En.strings());
+        assert_eq!(menu.len(), 4);
+        assert_eq!(
+            menu[0].1,
+            StatusAction::View {
+                all: false,
+                detailed: false
+            }
+        );
+        assert_eq!(
+            menu[1].1,
+            StatusAction::View {
+                all: false,
+                detailed: true
+            }
+        );
+        assert_eq!(
+            menu[2].1,
+            StatusAction::View {
+                all: true,
+                detailed: true
+            }
+        );
+        assert_eq!(menu[3].1, StatusAction::ClearHistory);
+        // both languages expose the same actions in the same order
+        let fr = status_menu(Lang::Fr.strings());
+        for (en, fr) in menu.iter().zip(fr.iter()) {
+            assert_eq!(en.1, fr.1);
+        }
     }
 }

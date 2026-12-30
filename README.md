@@ -33,6 +33,16 @@ via SMB.
   (`backup.incremental`, `--incremental`). See
   [incremental backups](docs/user_guide.md#incremental-backups).
 
+### Release notes — Unreleased
+
+- Retention deletes a backup without a readable summary only once the NAS
+  confirms that it is incomplete, and nothing when an incremental chain cannot
+  be followed. A network failure can no longer make it remove good backups.
+- Incremental backups check that the reused files are still on the NAS, and
+  upload the missing or truncated ones again.
+- Manifests can describe close to 2 million files (previously about 250,000);
+  a backup whose manifest would exceed the limit now fails.
+
 ### Release notes — 0.4.0
 
 Includes the changes prepared for 0.3.2 and 0.3.3, which were not released.
@@ -102,7 +112,7 @@ Includes the changes prepared for 0.3.0, which was not released:
 ### System
 
 - Linux Fedora 44+ (or any recent distribution with glibc 2.34+)
-- Rust 1.100.1+ (MSRV, edition 2024; `rustup` selects 1.100.1 for this project)
+- Rust 1.101.0+ (MSRV, edition 2024; `rustup` selects 1.101.0 for this project)
 - `smbclient` installed: `sudo dnf install samba-client`
 - `cifs-utils` for CIFS mounts (optional)
 
@@ -189,7 +199,6 @@ Create the file `~/.config/heelonbackup/config.json`:
 | --- | --- | --- |
 | `url` | SMB share URL (e.g., `smb://nas-ip/share[/folder]`) | **Required** |
 | `username` | Username for SMB connection | **Required** |
-| `password` | Password (optional, prefer environment variable) | `null` |
 | `keyring` | Opt in to the session keyring for the SMB password | `false` |
 | `workgroup` | Workgroup/domain | `null` |
 | `timeout` | Timeout in seconds for each operation | `30` |

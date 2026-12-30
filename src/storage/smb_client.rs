@@ -7,6 +7,7 @@
 use crate::config::{Config, SmbTarget, is_safe_for_smbclient};
 use crate::error::{BackupError, Result};
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -18,6 +19,32 @@ const SMBCLIENT: &str = "smbclient";
 
 /// SMB port used when the URL does not give one
 pub const SMB_PORT: u16 = 445;
+
+/// Maximum size of a file exchanged with the NAS through memory (manifests,
+/// summaries): a malicious NAS must not exhaust memory with an endless file.
+/// A manifest takes about 275 bytes per file, so this allows close to 2 million files.
+/// [`SmbClient::upload_bytes`] enforces the same limit: a backup whose manifest could
+/// not be read back must fail, not look complete.
+const MAX_MEMORY_FILE_BYTES: u64 = 512 * 1024 * 1024;
+
+fn check_memory_file_size(what: &str, size: u64) -> Result<()> {
+    if size > MAX_MEMORY_FILE_BYTES {
+        return Err(BackupError::SmbProtocol(format!(
+            "{what} too large ({size} bytes, limit {MAX_MEMORY_FILE_BYTES})"
+        )));
+    }
+    Ok(())
+}
+
+/// Read a downloaded file into memory, refusing files above
+/// [`MAX_MEMORY_FILE_BYTES`]
+pub(crate) fn read_downloaded(path: &Path) -> Result<Vec<u8>> {
+    let size = std::fs::metadata(path)
+        .map_err(|e| BackupError::io("cannot inspect downloaded file", e))?
+        .len();
+    check_memory_file_size("downloaded file", size)?;
+    std::fs::read(path).map_err(|e| BackupError::io("cannot read downloaded file", e))
+}
 
 /// Result of [`probe`]: can the NAS be reached on its SMB port?
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -310,6 +337,7 @@ impl SmbClient {
     /// replaces `remote`, in a second session. One session would not do: smbclient
     /// runs the next commands even after a failed `put`, and would delete the old file.
     pub async fn upload_bytes(&self, remote: &str, content: &[u8]) -> Result<()> {
+        check_memory_file_size(remote, content.len() as u64)?;
         let partial = format!("{remote}.tmp");
         self.put_bytes(&partial, content).await?;
         let out = self.run_script(&replace_script(&partial, remote)?).await?;
@@ -366,7 +394,7 @@ impl SmbClient {
                     .unwrap_or("no confirmation from smbclient")
             )));
         }
-        std::fs::read(&local).map_err(|e| BackupError::io("cannot read downloaded file", e))
+        read_downloaded(&local)
     }
 
     /// List a remote directory (relative to the share root). A missing directory is empty.
@@ -602,8 +630,8 @@ mod tests {
     fn password_is_passed_via_env_never_on_the_command_line() {
         let client = SmbClient {
             target: SmbTarget::parse("smb://nas.local/backup").unwrap(),
-            username: "patrickp44".into(),
-            password: "s3cr%et $x \"q\"".into(),
+            username: "testuser".into(),
+            password: "t3st%p@ss $x \"q\"".into(),
             workgroup: None,
             timeout: 30,
             encrypt: true,
@@ -613,14 +641,14 @@ mod tests {
         let std_cmd = cmd.as_std();
         for arg in std_cmd.get_args() {
             assert!(
-                !arg.to_string_lossy().contains("s3cr"),
+                !arg.to_string_lossy().contains("t3st"),
                 "password leaked into smbclient args"
             );
         }
         assert!(
             std_cmd
                 .get_envs()
-                .any(|(k, v)| k == "PASSWD" && v == Some("s3cr%et $x \"q\"".as_ref()))
+                .any(|(k, v)| k == "PASSWD" && v == Some("t3st%p@ss $x \"q\"".as_ref()))
         );
     }
 
@@ -678,6 +706,11 @@ mod tests {
 
     #[tokio::test]
     async fn probe_reports_online_and_offline() {
+        use nix::sys::socket::{
+            AddressFamily, SockFlag, SockProtocol, SockType, SockaddrIn, bind, getsockname, socket,
+        };
+        use std::os::unix::io::AsRawFd;
+
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut target = SmbTarget::parse("smb://127.0.0.1/backup").unwrap();
@@ -688,9 +721,59 @@ mod tests {
             Reachability::Online(_)
         ));
         drop(listener);
+        // Bound but never listening, on a fresh kernel-assigned port: no other
+        // test can steal the port and connections are refused, so Offline is
+        // deterministic (a dropped listener's port can be reused mid-test).
+        let fd = socket(
+            AddressFamily::Inet,
+            SockType::Stream,
+            SockFlag::empty(),
+            None::<SockProtocol>,
+        )
+        .unwrap();
+        bind(fd.as_raw_fd(), &SockaddrIn::new(127, 0, 0, 1, 0)).unwrap();
+        let addr: SockaddrIn = getsockname(fd.as_raw_fd()).unwrap();
+        target.port = Some(addr.port());
         assert!(matches!(
             probe(&target, timeout).await,
             Reachability::Offline(_)
         ));
+    }
+
+    #[test]
+    fn read_downloaded_refuses_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_MEMORY_FILE_BYTES + 1)
+            .unwrap();
+        let err = read_downloaded(&big).unwrap_err();
+        assert!(err.to_string().contains("too large"), "unexpected: {err}");
+
+        let small = dir.path().join("small");
+        std::fs::write(&small, b"hello").unwrap();
+        assert_eq!(read_downloaded(&small).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn manifests_of_a_million_files_can_be_read_back() {
+        use crate::storage::{BackupManifest, FileInfo};
+        let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
+        for i in 0..1000 {
+            manifest.add_file(
+                format!("/home/user/projects/some-project/src/components/dir/file_{i:06}.txt"),
+                FileInfo {
+                    size: 123_456,
+                    sha256: "a".repeat(64),
+                    mtime: Some(1_790_000_000),
+                    mode: Some(0o644),
+                    origin: Some("20260101_000000".into()),
+                },
+            );
+        }
+        let per_thousand = serde_json::to_vec_pretty(&manifest).unwrap().len() as u64;
+        assert!(check_memory_file_size("manifest", per_thousand * 1000).is_ok());
+        assert!(check_memory_file_size("manifest", MAX_MEMORY_FILE_BYTES + 1).is_err());
     }
 }

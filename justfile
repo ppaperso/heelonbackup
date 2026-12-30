@@ -75,6 +75,25 @@ update:
     cargo upgrade --incompatible || cargo update
     just audit
 
+# Copy the canonical skills (.claude/skills/) to the other agents' directories.
+# Run after editing a canonical skill or after a git pull.
+skills-sync:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for dir in .claude/skills/*/; do
+        name="$(basename "$dir")"
+        mkdir -p ".github/skills/$name" ".vibe/skills/$name"
+        cp "$dir/SKILL.md" ".github/skills/$name/SKILL.md"
+        cp "$dir/SKILL.md" ".vibe/skills/$name/SKILL.md"
+    done
+
+# Fail if the three skill copies are not byte-identical (also enforced in CI)
+skills-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    diff -r .claude/skills .github/skills
+    diff -r .claude/skills .vibe/skills
+
 # Combined dev workflow (build + test + lint)
 dev: build test clippy fmt
 

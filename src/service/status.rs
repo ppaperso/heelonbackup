@@ -248,3 +248,59 @@ fn print_incomplete(incomplete: &[(String, Option<BackupManifest>)]) {
         ui::say!("  {name:<17} ❓ no summary (interrupted or not created by this tool)");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(name: &str, status: BackupStatus, started_at: Timestamp) -> BackupManifest {
+        let mut m = BackupManifest::new(name.into(), format!("b/{name}"), "//h/s".into(), vec![]);
+        m.status = status;
+        m.started_at = started_at;
+        m
+    }
+
+    #[test]
+    fn verdict_fails_without_any_successful_backup() {
+        let last = manifest("20260101_120000", BackupStatus::Failed, Timestamp::now());
+        let history = vec![last.clone()];
+        assert_eq!(print_verdict(&history, &last), Exit::Failure);
+    }
+
+    #[test]
+    fn verdict_warns_when_the_last_success_is_stale() {
+        let old = "2020-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
+        let last = manifest("20260101_120000", BackupStatus::Completed, old);
+        let history = vec![last.clone()];
+        assert_eq!(print_verdict(&history, &last), Exit::Warnings);
+    }
+
+    #[test]
+    fn verdict_warns_when_a_newer_backup_failed() {
+        let now = Timestamp::now();
+        let ok = manifest("20260101_120000", BackupStatus::Completed, now);
+        let last = manifest("20260102_120000", BackupStatus::Failed, now);
+        let history = vec![last.clone(), ok];
+        assert_eq!(print_verdict(&history, &last), Exit::Warnings);
+    }
+
+    #[test]
+    fn verdict_warns_on_partial_success() {
+        let now = Timestamp::now();
+        let mut last = manifest("20260101_120000", BackupStatus::CompletedWithErrors, now);
+        let history = vec![last.clone()];
+        assert_eq!(print_verdict(&history, &last), Exit::Warnings);
+
+        last.status = BackupStatus::Completed;
+        last.skipped_count = 2;
+        let history = vec![last.clone()];
+        assert_eq!(print_verdict(&history, &last), Exit::Warnings);
+    }
+
+    #[test]
+    fn verdict_succeeds_on_a_fresh_clean_backup() {
+        let last = manifest("20260101_120000", BackupStatus::Completed, Timestamp::now());
+        let history = vec![last.clone()];
+        assert_eq!(print_verdict(&history, &last), Exit::Success);
+    }
+}

@@ -145,7 +145,6 @@ Here's a detailed explanation of all configuration options:
 | --- | --- | --- | --- | --- |
 | `url` | string | Yes | - | SMB share URL (e.g., `smb://192.168.1.100/backup`) |
 | `username` | string | Yes | - | Username for SMB authentication |
-| `password` | string | No | null | Password (optional, prefer environment variable) |
 | `keyring` | boolean | No | false | Opt in to the session keyring for SMB |
 | `workgroup` | string | No | null | Workgroup or domain name |
 | `timeout` | integer | No | 30 | Connection timeout in seconds |
@@ -440,11 +439,11 @@ exposed private keys if the NAS or its accounts may have been compromised.
 ### Finding Old Private Keys on a Mounted Share
 
 ```bash
-just scan-cles-nas /mnt/beestation
+just scan-cles-nas /mnt/nas
 # Read all file sizes (slower):
-MAX_BYTES=0 just scan-cles-nas /mnt/beestation
+MAX_BYTES=0 just scan-cles-nas /mnt/nas
 # Keep the progress bar out of the saved report:
-just scan-cles-nas /mnt/beestation > key-report.txt
+just scan-cles-nas /mnt/nas > key-report.txt
 ```
 
 The script requires Python 3.15.0 minimum, with `python3.15` available on PATH,
@@ -730,6 +729,10 @@ holds their bytes, and `restore`/`verify` resolve them automatically. Retention
 never deletes the base of a kept backup: run `heelonbackup backup --full`
 periodically (for example weekly) so older chains can be reclaimed.
 
+Before reusing files, the backup checks that they are still on the NAS with the
+right size; missing or truncated files are uploaded again. This does not read
+their content: run `heelonbackup verify --deep` from time to time.
+
 Backups of specific paths are always full. A dry run shows the full scan (the
 delta needs the NAS).
 
@@ -847,7 +850,7 @@ smbclient //nas-ip/share -U your_username
 **Error:**
 
 ```text
-error: SMB authentication failed: session setup failed
+error: smb authentication failed: session setup failed
 ```
 
 **Solution:**
@@ -870,7 +873,7 @@ heelonbackup backup
 **Error:**
 
 ```text
-error: SMB operation failed: NT_STATUS_ACCESS_DENIED
+error: smb operation failed: NT_STATUS_ACCESS_DENIED
 ```
 
 **Solution:**
@@ -902,7 +905,7 @@ heelonbackup --config /path/to/config.json backup
 **Error:**
 
 ```text
-error: SMB operation failed: NT_STATUS_OBJECT_NAME_COLLISION
+error: smb operation failed: NT_STATUS_OBJECT_NAME_COLLISION
 ```
 
 **Solution:**
@@ -916,7 +919,7 @@ error: SMB operation failed: NT_STATUS_OBJECT_NAME_COLLISION
 **Error:**
 
 ```text
-error: SMB operation failed: NT_STATUS_DISK_FULL
+error: smb operation failed: NT_STATUS_DISK_FULL
 ```
 
 **Solution:**

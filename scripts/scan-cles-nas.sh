@@ -111,7 +111,7 @@ def main():
         return 2
     if sys.argv[1:] == ["--help"]:
         print("Usage: bash scripts/scan-cles-nas.sh [MOUNT_POINT]\n"
-              "Default: /mnt/beestation. Requires Python 3.15.0 minimum.\n"
+              "Default: /mnt/nas. Requires Python 3.15.0 minimum.\n"
               "MAX_BYTES=10485760 by default; 0 reads all file sizes.\n"
               "Read-only, same filesystem, no symlink traversal.\n"
               "Exit: 0=no markers, 1=markers, 2=incomplete/error, 130=interrupted.\n"
@@ -125,7 +125,7 @@ def main():
         print("Erreur : MAX_BYTES doit etre un entier positif ou nul (0 = sans limite).", file=sys.stderr)
         return 2
     limit = int(raw_limit)
-    root = os.path.abspath(sys.argv[1] if len(sys.argv) == 2 else "/mnt/beestation")
+    root = os.path.abspath(sys.argv[1] if len(sys.argv) == 2 else "/mnt/nas")
     progress = Progress()
     errors = 0
     interrupted = False
