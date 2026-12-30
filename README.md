@@ -33,10 +33,14 @@ via SMB.
   (`backup.incremental`, `--incremental`). See
   [incremental backups](docs/user_guide.md#incremental-backups).
 
-### Release notes — Unreleased
+### Release notes — 0.4.2
 
 - `config check` and `backup` warn when well-known secrets, such as `~/.ssh`,
-  would be stored unencrypted on the NAS.
+  would be stored unencrypted on the NAS. The backup is not blocked: seal or
+  exclude the reported paths.
+- `just install` builds and installs the command, then checks that the shell
+  runs the expected version.
+- The repository links and install commands point to the right repository.
 
 ### Release notes — 0.4.1
 
