@@ -4,6 +4,8 @@
 
 use super::remote;
 use crate::config::Config;
+use crate::error::BackupError;
+use crate::storage::backup_manifest::{MANIFEST_FILE, SUMMARY_FILE};
 use crate::storage::{BackupManifest, BackupStatus, LocalHistory, SmbClient};
 use crate::ui;
 use tracing::warn;
@@ -34,11 +36,28 @@ pub(super) async fn apply_retention(
     let backups = match remote::load_summaries(client, &base).await {
         Ok(backups) => backups,
         Err(e) => {
-            warn!("Retention skipped: {e}");
+            print_retention_skipped(&e.to_string());
             return;
         }
     };
-    let to_delete = retention_candidates(&backups, current, keep);
+    for (name, _) in backups
+        .iter()
+        .filter(|(n, s)| n.as_str() < current && s.is_none())
+    {
+        if let Err(reason) = confirm_incomplete(client, &base, name).await {
+            print_retention_skipped(&reason);
+            return;
+        }
+    }
+    let to_delete = match retention_candidates(&backups, current, keep) {
+        Ok(names) => names,
+        Err(name) => {
+            print_retention_skipped(&format!(
+                "a kept backup depends on {name}, whose summary cannot be read"
+            ));
+            return;
+        }
+    };
     for name in to_delete {
         match client.deltree(&format!("{base}/{name}")).await {
             Ok(()) => {
@@ -50,16 +69,45 @@ pub(super) async fn apply_retention(
     }
 }
 
-/// `backups` must be sorted newest first.
+/// A backup without a readable summary may only be deleted once the NAS confirms that
+/// it has neither summary nor manifest (interrupted run). A download cut by a network
+/// failure or a damaged summary looks the same in the listing, but the backup behind
+/// it may be good.
+async fn confirm_incomplete(
+    client: &SmbClient,
+    base: &str,
+    name: &str,
+) -> std::result::Result<(), String> {
+    for file in [SUMMARY_FILE, MANIFEST_FILE] {
+        match client
+            .download_bytes(&format!("{base}/{name}/{file}"))
+            .await
+        {
+            Err(BackupError::BackupNotFound(_)) => {}
+            Ok(_) => {
+                return Err(format!(
+                    "backup {name} exists but its summary is unreadable"
+                ));
+            }
+            Err(e) => return Err(format!("cannot check backup {name}: {e}")),
+        }
+    }
+    Ok(())
+}
+
+/// `backups` must be sorted newest first. `None` summaries are deletable: the caller
+/// has confirmed that these backups are incomplete.
 ///
 /// An incremental backup reuses the files of its base chain: a backup that a kept
 /// backup depends on (directly or transitively) is never deleted. A chain is only
 /// reclaimed once a newer full backup pushes it out of the keep window.
+/// `Err(name)`: a kept chain goes through `name`, whose own base is unknown, so any
+/// older backup could be part of it and nothing may be deleted.
 fn retention_candidates<'a>(
     backups: &'a [(String, Option<BackupManifest>)],
     current: &'a str,
     keep: usize,
-) -> Vec<&'a str> {
+) -> std::result::Result<Vec<&'a str>, &'a str> {
     let mut kept_full = 1; // the current backup
     let mut to_delete = Vec::new();
     for (name, summary) in backups.iter().filter(|(n, _)| n.as_str() < current) {
@@ -86,11 +134,10 @@ fn retention_candidates<'a>(
         backups.iter().map(|(n, s)| (n.as_str(), s)).collect();
     let mut stack: Vec<&str> = required.iter().copied().collect();
     while let Some(name) = stack.pop() {
-        let Some(base) = summaries
-            .get(name)
-            .and_then(|s| s.as_ref())
-            .and_then(|m| m.base.as_deref())
-        else {
+        let Some(Some(summary)) = summaries.get(name) else {
+            return Err(name);
+        };
+        let Some(base) = summary.base.as_deref() else {
             continue;
         };
         if required.insert(base) {
@@ -98,7 +145,7 @@ fn retention_candidates<'a>(
         }
     }
     to_delete.retain(|name| !required.contains(name));
-    to_delete
+    Ok(to_delete)
 }
 
 /// Retention did not run: say why, and what the old backups now take on the NAS,
@@ -141,6 +188,10 @@ pub(super) async fn explain_retention_kept(
     );
 }
 
+fn print_retention_skipped(reason: &str) {
+    ui::say!("⚠️  Retention skipped, no old backup was removed: {reason}");
+}
+
 fn print_removed(name: &str, keep: usize) {
     ui::say!("🗑  Removed old backup {name} (retention: keep {keep})");
 }
@@ -169,9 +220,12 @@ mod tests {
             backup("20260101_000000", Completed, true),
             backup("20251231_000000", Completed, false),
         ];
-        let deleted = retention_candidates(&backups, "20260107_000000", 3);
+        let deleted = retention_candidates(&backups, "20260107_000000", 3).unwrap();
         assert_eq!(deleted, vec!["20260106_000000", "20260103_000000"]);
-        assert!(retention_candidates(&backups, "20260107_000000", 100).len() == 2);
+        assert_eq!(
+            retention_candidates(&backups, "20260107_000000", 100),
+            Ok(vec!["20260106_000000", "20260103_000000"])
+        );
     }
 
     #[test]
@@ -186,7 +240,7 @@ mod tests {
         ];
         assert_eq!(
             retention_candidates(&backups, "20260103_000000", 2),
-            ["20251231_000000"]
+            Ok(vec!["20251231_000000"])
         );
     }
 
@@ -205,7 +259,9 @@ mod tests {
             incremental("20260101_000000", None),
         ];
         assert!(
-            retention_candidates(&backups, "20260103_000000", 1).is_empty(),
+            retention_candidates(&backups, "20260103_000000", 1)
+                .unwrap()
+                .is_empty(),
             "the whole chain must be kept while it is the newest generation"
         );
     }
@@ -221,7 +277,7 @@ mod tests {
         ];
         assert_eq!(
             retention_candidates(&backups, "20260104_000000", 2),
-            ["20260102_000000", "20260101_000000"]
+            Ok(vec!["20260102_000000", "20260101_000000"])
         );
     }
 
@@ -232,6 +288,29 @@ mod tests {
             incremental("20260102_000000", Some("20260101_000000")), // current
             incremental("20260101_000000", None),
         ];
-        assert!(retention_candidates(&backups, "20260102_000000", 1).is_empty());
+        assert_eq!(
+            retention_candidates(&backups, "20260102_000000", 1),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn retention_deletes_nothing_when_a_kept_chain_cannot_be_followed() {
+        // the base of the current backup has no summary (or is gone): the older
+        // backup may hold files of the chain
+        let mut backups = vec![
+            incremental("20260103_000000", Some("20260102_000000")), // current
+            ("20260102_000000".to_string(), None),
+            incremental("20260101_000000", None),
+        ];
+        assert_eq!(
+            retention_candidates(&backups, "20260103_000000", 1),
+            Err("20260102_000000")
+        );
+        backups.remove(1);
+        assert_eq!(
+            retention_candidates(&backups, "20260103_000000", 1),
+            Err("20260102_000000")
+        );
     }
 }
