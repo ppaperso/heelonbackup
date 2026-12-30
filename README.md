@@ -33,6 +33,11 @@ via SMB.
   (`backup.incremental`, `--incremental`). See
   [incremental backups](docs/user_guide.md#incremental-backups).
 
+### Release notes — Unreleased
+
+- `config check` and `backup` warn when well-known secrets, such as `~/.ssh`,
+  would be stored unencrypted on the NAS.
+
 ### Release notes — 0.4.1
 
 Includes the changes made since 0.4.0, which was not tagged.

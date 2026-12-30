@@ -361,6 +361,13 @@ Add other sensitive directories, such as recovery codes, as separate sealed
 sources. Only explicitly configured paths are protected; an entire home
 directory is not automatically encrypted.
 
+`config check` and `backup` (dry run included) warn when well-known secrets
+would be stored unencrypted: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`,
+`.docker/config.json`, `.config/gcloud`, `.config/gh`, `.local/share/keyrings`,
+`.password-store`, `.netrc` and `.git-credentials`. Seal or exclude them. The
+warning neither blocks the backup nor changes its exit code, and it cannot know
+your other secrets (`.env` files, exports, recovery codes).
+
 **Everything can be done from the console**, without preparation commands:
 
 1. **Seal sensitive sources (`e`) → Add/update a sealed source**: select

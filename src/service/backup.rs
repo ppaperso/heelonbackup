@@ -2,7 +2,7 @@
 //!
 //! Called identically by `heelonbackup backup` (cli) and the console backup flow.
 
-use super::{Exit, expand_tilde, remote, seal};
+use super::{Exit, expand_tilde, remote, seal, sensitive};
 use crate::backup::{Excludes, ScanReport, ScannedFile, hash_file, scan};
 use crate::config::{Config, SmbTarget};
 use crate::error::{BackupError, Result};
@@ -204,6 +204,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
         history.measured_rate(),
         request.dry_run,
     );
+    sensitive::print_scan_warning(&sensitive::in_scan(&report.files));
 
     if report.files.is_empty() && report.links.is_empty() {
         if include_archives && request.dry_run {
