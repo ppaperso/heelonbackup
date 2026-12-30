@@ -678,6 +678,11 @@ mod tests {
 
     #[tokio::test]
     async fn probe_reports_online_and_offline() {
+        use nix::sys::socket::{
+            AddressFamily, SockFlag, SockProtocol, SockType, SockaddrIn, bind, getsockname, socket,
+        };
+        use std::os::unix::io::AsRawFd;
+
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut target = SmbTarget::parse("smb://127.0.0.1/backup").unwrap();
@@ -688,6 +693,19 @@ mod tests {
             Reachability::Online(_)
         ));
         drop(listener);
+        // Bound but never listening, on a fresh kernel-assigned port: no other
+        // test can steal the port and connections are refused, so Offline is
+        // deterministic (a dropped listener's port can be reused mid-test).
+        let fd = socket(
+            AddressFamily::Inet,
+            SockType::Stream,
+            SockFlag::empty(),
+            None::<SockProtocol>,
+        )
+        .unwrap();
+        bind(fd.as_raw_fd(), &SockaddrIn::new(127, 0, 0, 1, 0)).unwrap();
+        let addr: SockaddrIn = getsockname(fd.as_raw_fd()).unwrap();
+        target.port = Some(addr.port());
         assert!(matches!(
             probe(&target, timeout).await,
             Reachability::Offline(_)

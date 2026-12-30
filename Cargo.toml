@@ -59,7 +59,7 @@ uuid = { version = "1.6", features = ["v4", "serde"] }
 rpassword = "8.0"
 
 # statvfs / access / hostname
-nix = { version = "0.32", features = ["fs", "hostname"] }
+nix = { version = "0.32", features = ["fs", "hostname", "net"] }
 
 # Interactive console (full-screen dashboard; crossterm backend re-exported as ratatui::crossterm)
 ratatui = "0.30"
