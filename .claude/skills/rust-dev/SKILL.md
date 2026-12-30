@@ -37,9 +37,10 @@ licence Apache-2.0. Deux interfaces : une CLI complète
     │                      # active_bars, bytes/duration/rate/…, bannière
     ├── backup/            # scanner.rs (scan + exclusions globset), hasher.rs (SHA-256)
     ├── storage/           # smb_client.rs (+ probe TCP du NAS), transfer.rs, backup_manifest.rs
-    ├── service/           # orchestration partagée CLI/console : backup, restore, verify,
-    │                      # status, config, remote (connexion SMB + manifestes distants),
-    │                      # seal (archives age), keyring (secret-tool), history (rétention) ;
+    ├── service/           # orchestration partagée CLI/console : backup (sous-modules
+    │                      # display/retention/preflight), restore, verify, status, config,
+    │                      # remote (connexion SMB + manifestes distants), seal (archives age),
+    │                      # keyring (secret-tool), history (résumés locaux) ;
     │                      # mod.rs : enum Exit (0 ok, 1 échec, 2 avertissements, 130 interrompu),
     │                      # interrupted() / request_interrupt() (arrêt des transferts)
     ├── cli/               # clap ; une commande par fichier : backup, restore, verify,

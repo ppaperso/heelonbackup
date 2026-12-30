@@ -7,17 +7,21 @@ use crate::backup::{Excludes, ScanReport, ScannedFile, hash_file, scan};
 use crate::config::{Config, SmbTarget};
 use crate::error::{BackupError, Result};
 use crate::storage::backup_manifest::{
-    MANIFEST_FILE, NOT_TRANSFERRED, SUMMARY_FILE, issues_by_reason, new_backup_name,
+    MANIFEST_FILE, NOT_TRANSFERRED, SUMMARY_FILE, new_backup_name,
 };
 use crate::storage::smb_client::RemoteFiles;
 use crate::storage::transfer::{Item, Mode, Outcome, Transfer};
-use crate::storage::{BackupManifest, BackupStatus, FileInfo, FileIssue, LocalHistory, SmbClient};
+use crate::storage::{BackupManifest, BackupStatus, FileInfo, LocalHistory, SmbClient};
 use crate::ui;
 use jiff::Timestamp;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tracing::warn;
+
+mod display;
+mod preflight;
+mod retention;
 
 /// Parameters of a backup run, collected by the CLI or the console
 #[derive(Debug, Clone, Default)]
@@ -192,7 +196,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     let name = new_backup_name(Timestamp::now());
 
     let destination = remote::remote_display(&target, &format!("{base}/{name}"));
-    print_scan_plan(
+    display::print_scan_plan(
         &sources,
         &report,
         &destination,
@@ -212,7 +216,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
                 Exit::Warnings
             });
         }
-        print_nothing_to_back_up();
+        display::print_nothing_to_back_up();
         return Ok(if report.skipped.is_empty() {
             Exit::Success
         } else {
@@ -225,14 +229,15 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
         // read by the backup user and would fail the transfer; generate a
         // remediation script for them. Blocking I/O runs outside the runtime.
         let files = report.files.clone();
-        let unreadable = tokio::task::spawn_blocking(move || readability_preflight(&files))
-            .await
-            .map_err(|e| {
-                BackupError::io("readability preflight failed", std::io::Error::other(e))
-            })?;
-        print_dry_run(&report, request.list, &unreadable);
+        let unreadable =
+            tokio::task::spawn_blocking(move || preflight::readability_preflight(&files))
+                .await
+                .map_err(|e| {
+                    BackupError::io("readability preflight failed", std::io::Error::other(e))
+                })?;
+        display::print_dry_run(&report, request.list, &unreadable);
         if !unreadable.is_empty() {
-            match write_fix_permissions_script(&unreadable) {
+            match preflight::write_fix_permissions_script(&unreadable) {
                 Ok(path) => ui::say!(
                     "Run `sudo bash {}` to grant read access to these files, then retry the backup.",
                     path.display()
@@ -249,7 +254,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     }
 
     let client = remote::connect(&config).await?;
-    print_connected(&target, config.smb.encrypt);
+    display::print_connected(&target, config.smb.encrypt);
 
     // Incremental backups (configured sources only) reuse the unchanged files of the
     // previous usable backup: only new and changed files are transferred.
@@ -257,7 +262,7 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
         match previous_manifest(&client, &base).await? {
             Some((prev_name, prev)) => {
                 let (upload, reuse) = diff_against_previous(&report, &prev, &prev_name).await;
-                print_incremental_plan(&prev_name, &reuse, &upload);
+                display::print_incremental_plan(&prev_name, &reuse, &upload);
                 (upload, reuse, Some(prev_name))
             }
             None => {
@@ -306,12 +311,12 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
             "ℹ️  Some files are not readable by your user (root-owned files such as VM disk images). Run `heelonbackup backup --dry-run` to generate a permission fix script."
         );
     }
-    print_summary(&manifest, &target);
+    display::print_summary(&manifest, &target);
     if !manifest.partial
         && manifest.status == BackupStatus::CompletedWithErrors
         && config.storage.retention > 0
     {
-        explain_retention_kept(&config, &client, &manifest).await;
+        retention::explain_retention_kept(&config, &client, &manifest).await;
     }
     Ok(exit)
 }
@@ -462,8 +467,8 @@ async fn execute(
 
     if manifest.partial {
         // backup of specific paths: old backups are left untouched
-    } else if retention_allowed(manifest) {
-        apply_retention(config, client, history, &manifest.name).await;
+    } else if retention::retention_allowed(manifest) {
+        retention::apply_retention(config, client, history, &manifest.name).await;
     }
 
     Ok(if interrupted {
@@ -579,30 +584,6 @@ fn inherit(prev: &FileInfo, previous_name: &str, file: &ScannedFile) -> FileInfo
     }
 }
 
-/// Display the delta of an incremental backup
-fn print_incremental_plan(
-    previous_name: &str,
-    reused: &BTreeMap<String, FileInfo>,
-    to_upload: &[ScannedFile],
-) {
-    let reused_size: u64 = reused.values().map(|info| info.size).sum();
-    let upload_size: u64 = to_upload.iter().map(|f| f.size).sum();
-    ui::say!(
-        "♻️  Incremental backup (base: {previous_name}): {} unchanged files ({}) reused, {} files ({}) to transfer",
-        reused.len(),
-        ui::bytes(reused_size),
-        to_upload.len(),
-        ui::bytes(upload_size)
-    );
-}
-
-fn retention_allowed(manifest: &BackupManifest) -> bool {
-    !manifest.partial
-        && manifest.status == BackupStatus::Completed
-        && manifest.skipped_count == 0
-        && manifest.failed_count == 0
-}
-
 /// Upload `summary.json` (and `manifest.json` unless `summary_only`)
 async fn upload_json(
     client: &SmbClient,
@@ -622,482 +603,9 @@ async fn upload_json(
         .await
 }
 
-/// Keep the newest `storage.retention` clean full backups (the current one included).
-/// Failed, interrupted and partial backups older than the current one are removed as well,
-/// unless they are newer than the oldest complete backup that is kept.
-async fn apply_retention(
-    config: &Config,
-    client: &SmbClient,
-    history: &LocalHistory,
-    current: &str,
-) {
-    let keep = config.storage.retention;
-    if keep == 0 {
-        return;
-    }
-    let Ok(base) = config.remote_base() else {
-        return;
-    };
-    let backups = match remote::load_summaries(client, &base).await {
-        Ok(backups) => backups,
-        Err(e) => {
-            warn!("Retention skipped: {e}");
-            return;
-        }
-    };
-    let to_delete = retention_candidates(&backups, current, keep);
-    for name in to_delete {
-        match client.deltree(&format!("{base}/{name}")).await {
-            Ok(()) => {
-                history.remove(name);
-                print_removed(name, keep);
-            }
-            Err(e) => warn!("Cannot remove old backup {name}: {e}"),
-        }
-    }
-}
-
-/// `backups` must be sorted newest first.
-///
-/// An incremental backup reuses the files of its base chain: a backup that a kept
-/// backup depends on (directly or transitively) is never deleted. A chain is only
-/// reclaimed once a newer full backup pushes it out of the keep window.
-fn retention_candidates<'a>(
-    backups: &'a [(String, Option<BackupManifest>)],
-    current: &'a str,
-    keep: usize,
-) -> Vec<&'a str> {
-    let mut kept_full = 1; // the current backup
-    let mut to_delete = Vec::new();
-    for (name, summary) in backups.iter().filter(|(n, _)| n.as_str() < current) {
-        let clean_full = summary.as_ref().is_some_and(retention_allowed);
-        let usable = summary.as_ref().is_some_and(|s| s.status.is_usable());
-        if clean_full && kept_full < keep {
-            kept_full += 1;
-        } else if usable && kept_full < keep {
-            // Partial and incomplete backups do not replace a clean full backup.
-        } else {
-            to_delete.push(name.as_str());
-        }
-    }
-    // Keep every backup a kept backup depends on, transitively through `base`.
-    let mut required: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    required.insert(current);
-    for (name, _) in backups
-        .iter()
-        .filter(|(n, _)| !to_delete.contains(&n.as_str()))
-    {
-        required.insert(name.as_str());
-    }
-    let summaries: std::collections::HashMap<&str, &Option<BackupManifest>> =
-        backups.iter().map(|(n, s)| (n.as_str(), s)).collect();
-    let mut stack: Vec<&str> = required.iter().copied().collect();
-    while let Some(name) = stack.pop() {
-        let Some(base) = summaries
-            .get(name)
-            .and_then(|s| s.as_ref())
-            .and_then(|m| m.base.as_deref())
-        else {
-            continue;
-        };
-        if required.insert(base) {
-            stack.push(base);
-        }
-    }
-    to_delete.retain(|name| !required.contains(name));
-    to_delete
-}
-
-// ---- Display ----
-// Every line goes through `ui::say!`: printed as-is by the CLI, shown in the
-// terminal pane by the console.
-
-/// The scanned plan: sources, file count, destination, estimate
-fn print_scan_plan(
-    sources: &[PathBuf],
-    report: &ScanReport,
-    destination: &str,
-    scanned_in: Duration,
-    rate: Option<f64>,
-    dry_run: bool,
-) {
-    ui::say!("📦 Backup plan{}", if dry_run { " (dry run)" } else { "" });
-    ui::say!("{}", ui::RULE);
-    for source in sources {
-        ui::say!("  Source:          {}", source.display());
-    }
-    ui::say!(
-        "  Files:           {} ({})  [scanned in {}]",
-        report.files.len(),
-        ui::bytes(report.total_size),
-        ui::duration(scanned_in)
-    );
-    if !report.links.is_empty() {
-        ui::say!(
-            "  Links:           {} symbolic links (recorded, recreated on restore)",
-            report.links.len()
-        );
-    }
-    if !report.skipped.is_empty() {
-        ui::say!("  Skipped:         {}", report.skipped.len());
-        for (reason, count) in report.skipped_by_reason() {
-            ui::say!("    • {count} × {reason}");
-        }
-    }
-    ui::say!("  Destination:     {destination}");
-    ui::say!(
-        "  Estimated time:  {}",
-        ui::estimate(report.total_size, rate)
-    );
-    ui::say!("{}", ui::RULE);
-}
-
-fn print_nothing_to_back_up() {
-    ui::say!("Nothing to back up.");
-}
-
-fn print_dry_run(report: &ScanReport, list: bool, unreadable: &[FileIssue]) {
-    if list {
-        for file in &report.files {
-            ui::say!("  {}  ({})", file.key, ui::bytes(file.size));
-        }
-        for (key, target) in &report.links {
-            ui::say!("  {key} -> {target}  (symbolic link)");
-        }
-        if !report.skipped.is_empty() {
-            ui::say!("Skipped:");
-            for issue in &report.skipped {
-                ui::say!("  {}  ({})", issue.path, issue.reason);
-            }
-        }
-    }
-    if !unreadable.is_empty() {
-        ui::say!(
-            "⚠️  {} file(s) cannot be read by your user:",
-            unreadable.len()
-        );
-        ui::print_limited(unreadable, 20, |i| format!("{} ({})", i.path, i.reason));
-    }
-    if report.skipped.is_empty() && unreadable.is_empty() {
-        ui::say!("✅ Dry run OK: nothing was transferred.");
-    } else if unreadable.is_empty() {
-        ui::say!("⚠️  Dry run completed with skipped entries: nothing was transferred.");
-    } else {
-        ui::say!("⚠️  Dry run completed with problems: nothing was transferred.");
-    }
-}
-
-/// Test that every scanned file can be opened by the backup user; returns the
-/// unreadable ones (root-owned files such as VM disk images fail here and would
-/// fail the transfer too). Blocking I/O: callers in async context must wrap
-/// this in `tokio::task::spawn_blocking`.
-fn readability_preflight(files: &[ScannedFile]) -> Vec<FileIssue> {
-    files
-        .iter()
-        .filter_map(|file| match std::fs::File::open(&file.path) {
-            Ok(_) => None,
-            Err(e) => Some(FileIssue {
-                path: file.key.clone(),
-                reason: format!("cannot read: {e}"),
-            }),
-        })
-        .collect()
-}
-
-/// Write a script granting the current user read access to the unreadable files
-/// (root-owned files such as VM disk images), so the next backup can read them.
-/// Returns the script path.
-fn write_fix_permissions_script(unreadable: &[FileIssue]) -> Result<PathBuf> {
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("LOGNAME"))
-        .map_err(|_| {
-            BackupError::InvalidPath("cannot determine the user name for the fix script".into())
-        })?;
-    let dir = crate::config::Environment::detect()
-        .history_dir()
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    write_fix_script(&dir, &user, unreadable)
-}
-
-fn write_fix_script(dir: &Path, user: &str, unreadable: &[FileIssue]) -> Result<PathBuf> {
-    let path = dir.join("fix-permissions.sh");
-    let mut script = String::from(
-        "#!/usr/bin/env bash\n\
-         # Generated by `heelonbackup backup --dry-run`: grant the backup user read\n\
-         # access to files it cannot read (root-owned files such as VM disk images).\n\
-         # Review this script before running it.\n\
-         set -euo pipefail\n\n",
-    );
-    for issue in unreadable {
-        // single-quote the path, escaping embedded single quotes
-        let quoted = issue.path.replace('\'', "'\\''");
-        script.push_str(&format!("sudo setfacl -m u:{user}:r-- '{quoted}'\n"));
-    }
-    std::fs::write(&path, script)
-        .map_err(|e| BackupError::io(format!("cannot write {}", path.display()), e))?;
-    Ok(path)
-}
-
-fn print_connected(target: &SmbTarget, encrypt: bool) {
-    ui::say!(
-        "🔌 Connected to {target} (encryption: {})",
-        if encrypt { "on" } else { "off" }
-    );
-}
-
-/// Retention did not run: say why, and what the old backups now take on the NAS,
-/// so that repeated backups with errors do not fill it up unnoticed
-async fn explain_retention_kept(config: &Config, client: &SmbClient, m: &BackupManifest) {
-    let mut issues = Vec::new();
-    if m.failed_count > 0 {
-        issues.push(format!("{} failed", m.failed_count));
-    }
-    if m.skipped_count > 0 {
-        issues.push(format!("{} skipped", m.skipped_count));
-    }
-    ui::say!(
-        "ℹ️  Retention (keep {}) not applied: this backup has {} entries.",
-        config.storage.retention,
-        issues.join(" and ")
-    );
-    let stored = match config.remote_base() {
-        Ok(base) => remote::load_summaries(client, &base).await.ok(),
-        Err(_) => None,
-    };
-    if let Some(backups) = stored {
-        let size: u64 = backups
-            .iter()
-            .filter_map(|(_, s)| s.as_ref())
-            .map(|s| s.total_size)
-            .sum();
-        ui::say!(
-            "    The NAS now holds {} backups ({}).",
-            backups.len(),
-            ui::bytes(size)
-        );
-    }
-    ui::say!(
-        "    Fix or exclude these entries (`heelonbackup status --detailed`) so that the next backup can remove old ones."
-    );
-}
-
-fn print_removed(name: &str, keep: usize) {
-    ui::say!("🗑  Removed old backup {name} (retention: keep {keep})");
-}
-
-fn print_summary(m: &BackupManifest, target: &SmbTarget) {
-    let title = match m.status {
-        BackupStatus::Completed => "Backup completed successfully",
-        BackupStatus::CompletedWithErrors => "Backup completed with errors",
-        _ => "Backup FAILED",
-    };
-    ui::say!("{}", ui::RULE);
-    ui::say!("{} {title}", m.status.icon());
-    ui::say!("{}", ui::RULE);
-    ui::say!("  Backup:      {}", m.name);
-    ui::say!(
-        "  Location:    {}",
-        remote::remote_display(target, &m.backup_path)
-    );
-    ui::say!(
-        "  Saved:       {} files ({})",
-        m.file_count,
-        ui::bytes(m.total_size)
-    );
-    if let Some(d) = m.duration() {
-        let rate = m
-            .throughput()
-            .map(|r| format!(" — {}", ui::rate(r)))
-            .unwrap_or_default();
-        ui::say!("  Duration:    {}{rate}", ui::duration(d));
-    }
-    if m.link_count > 0 {
-        ui::say!("  Links:       {} symbolic links recorded", m.link_count);
-    }
-    if m.verified && m.file_count > 0 {
-        ui::say!("  Verified:    all saved files are present on the NAS with the right size");
-    }
-    if m.skipped_count > 0 {
-        ui::say!("  Skipped:     {}", m.skipped_count);
-        let grouped = issues_by_reason(&m.skipped);
-        ui::print_limited(&grouped, 10, |(reason, count)| {
-            format!("{count} × {reason}")
-        });
-    }
-    let (not_done, failed): (Vec<_>, Vec<_>) = m
-        .failed
-        .iter()
-        .partition(|i| i.reason.starts_with(NOT_TRANSFERRED));
-    if !not_done.is_empty() {
-        ui::say!("  Not sent:    {} files (transfer stopped)", not_done.len());
-    }
-    if !failed.is_empty() {
-        ui::say!("  Failed:      {}", failed.len());
-        ui::print_limited(&group_failures(&failed), 10, FailureGroup::line);
-    }
-    if m.skipped_count > 0 || !failed.is_empty() {
-        ui::say!("  Details:     `heelonbackup status --detailed`");
-    }
-    if let Some(notes) = &m.notes {
-        ui::say!("  Note:        {notes}");
-    }
-    ui::say!("{}", ui::RULE);
-}
-
-/// Failures sharing a reason, with the deepest folder that contains them all
-#[derive(Debug, PartialEq, Eq)]
-struct FailureGroup {
-    reason: String,
-    count: usize,
-    /// The only path of the group, or the folder common to all its paths
-    location: String,
-}
-
-impl FailureGroup {
-    fn line(&self) -> String {
-        if self.count == 1 {
-            format!("{}: {}", self.location, self.reason)
-        } else {
-            format!("{} × {} — in {}", self.count, self.reason, self.location)
-        }
-    }
-}
-
-/// Group failures by reason, numbers aside (`908 bytes on the NAS, 2224 expected` and
-/// `12 bytes on the NAS, 40 expected` are the same problem), most frequent first
-fn group_failures(failed: &[&FileIssue]) -> Vec<FailureGroup> {
-    let mut groups: Vec<(String, Vec<&FileIssue>)> = Vec::new();
-    for issue in failed {
-        let key = without_numbers(&issue.reason);
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, members)) => members.push(issue),
-            None => groups.push((key, vec![issue])),
-        }
-    }
-    let mut groups: Vec<FailureGroup> = groups
-        .into_iter()
-        .map(|(key, members)| match members.as_slice() {
-            [only] => FailureGroup {
-                reason: only.reason.clone(),
-                count: 1,
-                location: only.path.clone(),
-            },
-            _ => FailureGroup {
-                reason: key,
-                count: members.len(),
-                location: common_folder(members.iter().map(|i| i.path.as_str())),
-            },
-        })
-        .collect();
-    groups.sort_by_key(|g| std::cmp::Reverse(g.count));
-    groups
-}
-
-/// `reason` with every run of digits replaced by `N`
-fn without_numbers(reason: &str) -> String {
-    let mut out = String::with_capacity(reason.len());
-    let mut in_number = false;
-    for c in reason.chars() {
-        if c.is_ascii_digit() {
-            if !in_number {
-                out.push('N');
-            }
-            in_number = true;
-        } else {
-            out.push(c);
-            in_number = false;
-        }
-    }
-    out
-}
-
-/// Deepest folder containing all `paths`
-fn common_folder<'a>(paths: impl Iterator<Item = &'a str>) -> String {
-    let mut common: Option<Vec<&str>> = None;
-    for path in paths {
-        let folder: Vec<&str> = path
-            .rsplit_once('/')
-            .map_or("", |(dir, _)| dir)
-            .split('/')
-            .collect();
-        common = Some(match common {
-            None => folder,
-            Some(prev) => prev
-                .iter()
-                .zip(&folder)
-                .take_while(|(a, b)| a == b)
-                .map(|(a, _)| *a)
-                .collect(),
-        });
-    }
-    match common.unwrap_or_default().join("/") {
-        folder if folder.is_empty() => "/".to_string(),
-        folder => folder,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn failures_are_grouped_by_reason_and_folder() {
-        let issue = |path: &str, reason: &str| FileIssue {
-            path: path.into(),
-            reason: reason.into(),
-        };
-        let terminfo = "/home/u/.local/share/uv/python/cpython/share/terminfo";
-        let issues = [
-            issue(
-                "/home/u/.local/share/gvfs-metadata/root.log",
-                "cannot read: No such file or directory (os error 2)",
-            ),
-            issue(
-                &format!("{terminfo}/E/Eterm"),
-                "verification failed: 908 bytes on the NAS, 2224 expected",
-            ),
-            issue(
-                &format!("{terminfo}/e/ecma+color"),
-                "verification failed: missing on the NAS",
-            ),
-            issue(
-                &format!("{terminfo}/e/elks"),
-                "verification failed: missing on the NAS",
-            ),
-            issue(
-                &format!("{terminfo}/x/xterm"),
-                "verification failed: missing on the NAS",
-            ),
-            issue(
-                &format!("{terminfo}/s/screen"),
-                "verification failed: 10 bytes on the NAS, 20 expected",
-            ),
-        ];
-        let refs: Vec<&FileIssue> = issues.iter().collect();
-        let lines: Vec<String> = group_failures(&refs)
-            .iter()
-            .map(FailureGroup::line)
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                format!("3 × verification failed: missing on the NAS — in {terminfo}"),
-                format!("2 × verification failed: N bytes on the NAS, N expected — in {terminfo}"),
-                "/home/u/.local/share/gvfs-metadata/root.log: cannot read: No such file or directory (os error 2)".to_string(),
-            ]
-        );
-        assert_eq!(common_folder(["/a/b", "/c/d"].into_iter()), "/");
-        assert_eq!(common_folder(["/a/b/c", "/a/b/d"].into_iter()), "/a/b");
-    }
-
-    fn backup(name: &str, status: BackupStatus, partial: bool) -> (String, Option<BackupManifest>) {
-        let mut m = BackupManifest::new(name.into(), String::new(), String::new(), vec![]);
-        m.status = status;
-        m.partial = partial;
-        (name.to_string(), Some(m))
-    }
 
     #[test]
     fn request_overrides_win_over_config() {
@@ -1241,24 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn retention_keeps_complete_backups() {
-        use BackupStatus::*;
-        let backups = vec![
-            backup("20260107_000000", Completed, false), // current
-            backup("20260106_000000", Failed, false),
-            backup("20260105_000000", Completed, true),
-            backup("20260104_000000", CompletedWithErrors, false),
-            ("20260103_000000".to_string(), None),
-            backup("20260102_000000", Completed, false),
-            backup("20260101_000000", Completed, true),
-            backup("20251231_000000", Completed, false),
-        ];
-        let deleted = retention_candidates(&backups, "20260107_000000", 3);
-        assert_eq!(deleted, vec!["20260106_000000", "20260103_000000"]);
-        assert!(retention_candidates(&backups, "20260107_000000", 100).len() == 2);
-    }
-
-    #[test]
     fn skipped_sources_are_reported_and_do_not_allow_retention() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = Config::default();
@@ -1277,28 +767,12 @@ mod tests {
         );
         let mut manifest = BackupManifest::new("n".into(), "b/n".into(), "//h/s".into(), vec![]);
         manifest.status = BackupStatus::Completed;
-        assert!(retention_allowed(&manifest));
+        assert!(retention::retention_allowed(&manifest));
         manifest.skipped_count = 1;
-        assert!(!retention_allowed(&manifest));
+        assert!(!retention::retention_allowed(&manifest));
 
         config.backup.sources.remove(0);
         assert!(resolve_sources(&config, &BackupRequest::default(), None).is_err());
-    }
-
-    #[test]
-    fn retention_does_not_count_legacy_skipped_backups_as_clean() {
-        let mut incomplete = backup("20260102_000000", BackupStatus::Completed, false);
-        incomplete.1.as_mut().unwrap().skipped_count = 1;
-        let backups = vec![
-            backup("20260103_000000", BackupStatus::Completed, false),
-            incomplete,
-            backup("20260101_000000", BackupStatus::Completed, false),
-            backup("20251231_000000", BackupStatus::Completed, false),
-        ];
-        assert_eq!(
-            retention_candidates(&backups, "20260103_000000", 2),
-            ["20251231_000000"]
-        );
     }
 
     fn scanned(dir: &Path, name: &str, content: &[u8], mtime: Option<i64>) -> ScannedFile {
@@ -1422,105 +896,6 @@ mod tests {
             to_upload.len(),
             1,
             "unreadable files go to the transfer, which records the error"
-        );
-    }
-
-    fn incremental(name: &str, base: Option<&str>) -> (String, Option<BackupManifest>) {
-        let (name, mut summary) = backup(name, BackupStatus::Completed, false);
-        summary.as_mut().unwrap().base = base.map(String::from);
-        (name, summary)
-    }
-
-    #[test]
-    fn retention_never_orphans_an_incremental_chain() {
-        // current incremental -> base -> base: nothing may be deleted
-        let backups = vec![
-            incremental("20260103_000000", Some("20260102_000000")),
-            incremental("20260102_000000", Some("20260101_000000")),
-            incremental("20260101_000000", None),
-        ];
-        assert!(
-            retention_candidates(&backups, "20260103_000000", 1).is_empty(),
-            "the whole chain must be kept while it is the newest generation"
-        );
-    }
-
-    #[test]
-    fn retention_reclaims_a_chain_replaced_by_a_newer_full_backup() {
-        // keep = 2: the new full + the current incremental stay; the old chain goes
-        let backups = vec![
-            incremental("20260104_000000", Some("20260103_000000")), // current
-            incremental("20260103_000000", None),                    // new full
-            incremental("20260102_000000", Some("20260101_000000")),
-            incremental("20260101_000000", None), // old full
-        ];
-        assert_eq!(
-            retention_candidates(&backups, "20260104_000000", 2),
-            ["20260102_000000", "20260101_000000"]
-        );
-    }
-
-    #[test]
-    fn retention_keeps_the_base_of_the_current_backup() {
-        // keep = 1: only the current backup would remain, but its base must survive
-        let backups = vec![
-            incremental("20260102_000000", Some("20260101_000000")), // current
-            incremental("20260101_000000", None),
-        ];
-        assert!(retention_candidates(&backups, "20260102_000000", 1).is_empty());
-    }
-
-    #[test]
-    fn preflight_reports_unreadable_files() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let readable = scanned(dir.path(), "ok.txt", b"hello", Some(1));
-        let locked_path = dir.path().join("locked.txt");
-        std::fs::write(&locked_path, b"secret").unwrap();
-        std::fs::set_permissions(&locked_path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::File::open(&locked_path).is_ok() {
-            // running as root: permission bits are not enforced, nothing to test
-            return;
-        }
-        let locked = ScannedFile {
-            key: locked_path.to_string_lossy().into_owned(),
-            path: locked_path,
-            size: 6,
-            mtime: Some(1),
-            mode: 0o000,
-        };
-        let report = ScanReport {
-            files: vec![readable, locked],
-            ..ScanReport::default()
-        };
-        let unreadable = readability_preflight(&report.files);
-        assert_eq!(unreadable.len(), 1);
-        assert!(unreadable[0].reason.contains("ermission denied"));
-    }
-
-    #[test]
-    fn fix_script_grants_read_access_to_each_unreadable_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let issues = vec![
-            FileIssue {
-                path: "/home/user/disk one.qcow2".into(),
-                reason: "cannot read".into(),
-            },
-            FileIssue {
-                path: "/home/user/it's.qcow2".into(),
-                reason: "cannot read".into(),
-            },
-        ];
-        let path = write_fix_script(dir.path(), "user", &issues).unwrap();
-        let script = std::fs::read_to_string(path).unwrap();
-        assert!(script.starts_with("#!/usr/bin/env bash"));
-        assert!(
-            script.contains("sudo setfacl -m u:user:r-- '/home/user/disk one.qcow2'"),
-            "paths with spaces are quoted: {script}"
-        );
-        assert!(
-            script.contains("'/home/user/it'\\''s.qcow2'"),
-            "single quotes in paths are escaped: {script}"
         );
     }
 }
