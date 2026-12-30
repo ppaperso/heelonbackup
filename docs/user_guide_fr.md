@@ -878,7 +878,7 @@ smbclient //nas-ip/share -U votre_utilisateur
 **Erreur :**
 
 ```text
-error: SMB authentication failed: session setup failed
+error: smb authentication failed: session setup failed
 ```
 
 **Solution :**
@@ -902,7 +902,7 @@ heelonbackup backup
 **Erreur :**
 
 ```text
-error: SMB operation failed: NT_STATUS_ACCESS_DENIED
+error: smb operation failed: NT_STATUS_ACCESS_DENIED
 ```
 
 **Solution :**
@@ -934,7 +934,7 @@ heelonbackup --config /chemin/vers/config.json backup
 **Erreur :**
 
 ```text
-error: SMB operation failed: NT_STATUS_OBJECT_NAME_COLLISION
+error: smb operation failed: NT_STATUS_OBJECT_NAME_COLLISION
 ```
 
 **Solution :**
@@ -949,7 +949,7 @@ error: SMB operation failed: NT_STATUS_OBJECT_NAME_COLLISION
 **Erreur :**
 
 ```text
-error: SMB operation failed: NT_STATUS_DISK_FULL
+error: smb operation failed: NT_STATUS_DISK_FULL
 ```
 
 **Solution :**

@@ -129,6 +129,7 @@ fn strip_ansi(text: &str) -> String {
     out
 }
 
+/// Format a byte count for display (indicatif `HumanBytes`, e.g. `1.50 MiB`)
 pub fn bytes(n: u64) -> String {
     HumanBytes(n).to_string()
 }
@@ -148,6 +149,7 @@ pub fn duration(d: Duration) -> String {
     }
 }
 
+/// Format a transfer rate for display (e.g. `1.50 MiB/s`)
 pub fn rate(bytes_per_sec: f64) -> String {
     format!("{}/s", bytes(bytes_per_sec as u64))
 }

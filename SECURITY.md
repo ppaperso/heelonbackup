@@ -111,6 +111,20 @@ considerations:
 - Keep `smbclient` updated to the latest version
 - Be aware that `smbclient` has its own security considerations
 
+### Patched i18n Crates (Supply Chain)
+
+`Cargo.toml` patches four transitive `i18n-*` crates (dependencies of `age`)
+to a pinned revision of a third-party fork (`github.com/kellpossible/cargo-i18n`,
+rev `f1ccc23…`) until their TOML migration is released upstream.
+Consequences to keep in mind:
+
+- `cargo update` never moves these crates, and builds depend on GitHub
+  availability
+- `cargo audit` does not track git dependencies: review the pinned revision
+  manually when updating dependencies
+- remove the `[patch.crates-io]` section as soon as the upstream release
+  lands, then re-run `just dev` and `just audit`
+
 ### Data Transmission
 
 - **Without Encryption**: Data transmitted via SMB may be visible on the network
@@ -128,9 +142,8 @@ considerations:
   that opt in; enable it only for the intended NAS and account.
 - **Non-interactive runs only** (scripts, cron, `sudo` without a tty): use the
   `HEELONBACKUP_SMB_PASSWORD` environment variable (when set and not empty)
-- **Alternative (non-interactive)**: store in the configuration file
-  (`smb.password`, file mode 600)
-- **Never**: hardcoded passwords in scripts, command lines, logs or error
+- **Never**: store the password in the configuration file (`smb.password` is
+  rejected at load), hardcode it in scripts, command lines, logs or error
   messages — the password is passed to `smbclient` only through its `PASSWD`
   environment variable, never as a command-line argument
 

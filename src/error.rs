@@ -15,11 +15,11 @@ pub enum BackupError {
     #[error("cannot reach the NAS: {0}")]
     SmbConnection(String),
 
-    #[error("SMB authentication failed: {0}")]
+    #[error("smb authentication failed: {0}")]
     SmbAuth(String),
 
     /// A command executed on the share failed
-    #[error("SMB operation failed: {0}")]
+    #[error("smb operation failed: {0}")]
     SmbProtocol(String),
 
     #[error("{context}")]
@@ -83,4 +83,44 @@ pub enum ConfigError {
 
     #[error("invalid configuration: {0}")]
     Invalid(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn user_messages_are_lowercase_and_action_oriented() {
+        assert_eq!(
+            BackupError::SmbAuth("denied".into()).to_string(),
+            "smb authentication failed: denied"
+        );
+        assert_eq!(
+            BackupError::SmbProtocol("NT_STATUS_X".into()).to_string(),
+            "smb operation failed: NT_STATUS_X"
+        );
+        assert_eq!(
+            BackupError::BackupNotFound("b".into()).to_string(),
+            "backup not found: b"
+        );
+        assert_eq!(
+            BackupError::InvalidPath("p".into()).to_string(),
+            "invalid path: p"
+        );
+        assert_eq!(
+            BackupError::InvalidManifest("bad".into()).to_string(),
+            "invalid manifest: bad"
+        );
+    }
+
+    #[test]
+    fn io_error_keeps_its_context_and_source() {
+        let err = BackupError::io(
+            "cannot read manifest",
+            std::io::Error::new(std::io::ErrorKind::NotFound, "gone"),
+        );
+        assert_eq!(err.to_string(), "cannot read manifest");
+        assert!(err.source().is_some());
+    }
 }
