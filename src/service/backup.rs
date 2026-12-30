@@ -223,8 +223,13 @@ pub async fn run(config: &Config, request: BackupRequest) -> Result<Exit> {
     if request.dry_run {
         // Readability preflight: root-owned files (VM disk images...) cannot be
         // read by the backup user and would fail the transfer; generate a
-        // remediation script for them.
-        let unreadable = readability_preflight(&report);
+        // remediation script for them. Blocking I/O runs outside the runtime.
+        let files = report.files.clone();
+        let unreadable = tokio::task::spawn_blocking(move || readability_preflight(&files))
+            .await
+            .map_err(|e| {
+                BackupError::io("readability preflight failed", std::io::Error::other(e))
+            })?;
         print_dry_run(&report, request.list, &unreadable);
         if !unreadable.is_empty() {
             match write_fix_permissions_script(&unreadable) {
@@ -784,10 +789,10 @@ fn print_dry_run(report: &ScanReport, list: bool, unreadable: &[FileIssue]) {
 
 /// Test that every scanned file can be opened by the backup user; returns the
 /// unreadable ones (root-owned files such as VM disk images fail here and would
-/// fail the transfer too).
-fn readability_preflight(report: &ScanReport) -> Vec<FileIssue> {
-    report
-        .files
+/// fail the transfer too). Blocking I/O: callers in async context must wrap
+/// this in `tokio::task::spawn_blocking`.
+fn readability_preflight(files: &[ScannedFile]) -> Vec<FileIssue> {
+    files
         .iter()
         .filter_map(|file| match std::fs::File::open(&file.path) {
             Ok(_) => None,
@@ -1488,7 +1493,7 @@ mod tests {
             files: vec![readable, locked],
             ..ScanReport::default()
         };
-        let unreadable = readability_preflight(&report);
+        let unreadable = readability_preflight(&report.files);
         assert_eq!(unreadable.len(), 1);
         assert!(unreadable[0].reason.contains("ermission denied"));
     }
