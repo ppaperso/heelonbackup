@@ -8,9 +8,8 @@ security.
 
 | Version | Supported | Maintenance Status |
 | --- | --- | --- |
-| 0.2.x | ✅ Yes | Active development |
-| 0.1.x | ✅ Yes | Maintenance mode |
-| < 0.1.0 | ❌ No | Not maintained |
+| 0.4.x | ✅ Yes | Active development |
+| < 0.4.0 | ❌ No | Not maintained |
 
 ## Reporting a Vulnerability
 

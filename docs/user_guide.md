@@ -729,6 +729,10 @@ holds their bytes, and `restore`/`verify` resolve them automatically. Retention
 never deletes the base of a kept backup: run `heelonbackup backup --full`
 periodically (for example weekly) so older chains can be reclaimed.
 
+Before reusing files, the backup checks that they are still on the NAS with the
+right size; missing or truncated files are uploaded again. This does not read
+their content: run `heelonbackup verify --deep` from time to time.
+
 Backups of specific paths are always full. A dry run shows the full scan (the
 delta needs the NAS).
 

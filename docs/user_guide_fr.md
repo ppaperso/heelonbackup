@@ -759,6 +759,11 @@ résolvent automatiquement. La rétention ne supprime jamais la base d'une
 sauvegarde conservée : lancez périodiquement `heelonbackup backup --full`
 (par exemple chaque semaine) pour permettre le nettoyage des anciennes chaînes.
 
+Avant de réutiliser des fichiers, la sauvegarde vérifie qu'ils sont toujours sur
+le NAS avec la bonne taille ; les fichiers manquants ou tronqués sont renvoyés.
+Leur contenu n'est pas relu : lancez `heelonbackup verify --deep` de temps en
+temps.
+
 Les sauvegardes de chemins spécifiques sont toujours complètes. Un dry-run
 montre le scan complet (le delta nécessite le NAS).
 

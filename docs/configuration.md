@@ -334,12 +334,14 @@ backup instead of re-transferring them:
 
 Files with the same size and mtime as in the previous backup are reused without
 hashing; the others are hashed to tell a content change from a metadata-only
-change. Only new and changed files are uploaded. Reused files stay in the
-backup that holds their bytes, and `restore`/`verify` resolve them through the
-chain. Retention never deletes the base of a kept backup: an incremental chain
-is reclaimed once a newer full backup (`--full`, or a run without previous
-usable backup) pushes it out of the keep window. Backups of specific paths are
-always full, and a dry run shows the full scan (the delta needs the NAS).
+change. Only new and changed files are uploaded, plus the files that are missing
+or truncated on the NAS (their presence and size are checked before reuse).
+Reused files stay in the backup that holds their bytes, and `restore`/`verify`
+resolve them through the chain. Retention never deletes the base of a kept
+backup: an incremental chain is reclaimed once a newer full backup (`--full`, or
+a run without previous usable backup) pushes it out of the keep window. Backups
+of specific paths are always full, and a dry run shows the full scan (the delta
+needs the NAS).
 
 ### Workers
 
@@ -419,7 +421,8 @@ smb://nas/backup/my_backups/20261006_180000/
 The `retention` option specifies how many clean full backups to keep. Retention
 is applied only after a full backup without failed or skipped entries; a partial
 or incomplete backup never triggers deletion. Incomplete and partial backups
-do not count toward the clean full-backup limit.
+do not count toward the clean full-backup limit. When the summary of an older
+backup cannot be read, nothing is deleted and the reason is displayed.
 
 ```json
 "storage": {

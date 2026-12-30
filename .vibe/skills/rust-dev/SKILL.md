@@ -101,6 +101,9 @@ Règles de placement :
   `estimate`, `spinner`, `transfer_bar`). Ne pas réimplémenter.
 - **Doc** : `//!` en tête de module, `///` sur les éléments publics, en anglais,
   avec le « pourquoi ».
+- **Suppression sur le NAS (rétention)** : en cas de doute, ne rien supprimer.
+  Un résumé illisible n'est pas une sauvegarde incomplète ; une chaîne
+  incrémentale qui ne peut pas être suivie bloque la rétention.
 - **Édition 2024** : idiomes modernes (`LazyLock`, `IsTerminal`, `let-else`).
   Pas de `unsafe`.
 
@@ -249,8 +252,8 @@ Une fois par session de travail (et systématiquement avant une PR) :
    exigeant `rust-version` > 1.101.0 est refusée ou soumise à décision
    explicite de l'utilisateur. La CI vérifie aussi le MSRV avec `--locked`.
 5. Commit dédié `chore(deps): …`, jamais mélangé avec du fonctionnel.
-6. Vulnérabilité connue (`cargo audit` rouge) : la mise à jour passe **avant**
-   toute autre tâche.
+6. Vulnérabilité connue (`cargo audit` rouge, job `audit` de la CI) : la mise à
+   jour passe **avant** toute autre tâche.
 
 ## Skills synchronisés — ne jamais les laisser diverger
 
